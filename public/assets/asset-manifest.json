@@ -1,0 +1,402 @@
+{
+  "video": {
+    "src": "/assets/video/scene-loop.mp4",
+    "original": "视频/物流中心动态视频_10秒_1080p.mp4"
+  },
+  "files": {
+    "truck-side": {
+      "original": "素材/07_素材提示词配图/17_素材提示词配图_02_卡车侧面图.png",
+      "raw": "/assets/raw/truck-side.png",
+      "cutout": "/assets/cutouts/truck-side.png",
+      "rawWidth": 1672,
+      "rawHeight": 941,
+      "cutoutWidth": 1820,
+      "cutoutHeight": 864
+    },
+    "truck-cutaway": {
+      "original": "素材/07_素材提示词配图/18_素材提示词配图_03_集装箱剖面图.png",
+      "raw": "/assets/raw/truck-cutaway.png",
+      "cutout": "/assets/cutouts/truck-cutaway.png",
+      "rawWidth": 1672,
+      "rawHeight": 941,
+      "cutoutWidth": 1820,
+      "cutoutHeight": 864
+    },
+    "rack-zone-a": {
+      "original": "素材/07_素材提示词配图/19_素材提示词配图_04_货架近景.png",
+      "raw": "/assets/raw/rack-zone-a.png",
+      "cutout": "/assets/cutouts/rack-zone-a.png",
+      "rawWidth": 1672,
+      "rawHeight": 941,
+      "cutoutWidth": 1672,
+      "cutoutHeight": 941
+    },
+    "rack-zone-b": {
+      "original": "素材/07_素材提示词配图/B区货架正面近景图.jpg",
+      "raw": "/assets/raw/rack-zone-b.jpg",
+      "cutout": "/assets/cutouts/rack-zone-b.png",
+      "rawWidth": 2720,
+      "rawHeight": 1530,
+      "cutoutWidth": 1672,
+      "cutoutHeight": 941
+    },
+    "rack-zone-c": {
+      "original": "素材/07_素材提示词配图/C区货架正面近景图-终版.png",
+      "raw": "/assets/raw/rack-zone-c.png",
+      "cutout": "/assets/cutouts/rack-zone-c.png",
+      "rawWidth": 1344,
+      "rawHeight": 756,
+      "cutoutWidth": 1672,
+      "cutoutHeight": 941
+    },
+    "box-brown-sealed": {
+      "original": "素材/07_素材提示词配图/20_素材提示词配图_05_货箱图.png",
+      "raw": "/assets/raw/box-brown-sealed.png",
+      "cutout": "/assets/cutouts/box-brown-sealed.png",
+      "rawWidth": 1672,
+      "rawHeight": 941,
+      "cutoutWidth": 1464,
+      "cutoutHeight": 1074
+    },
+    "box-brown-empty": {
+      "original": "素材/07_素材提示词配图/瓦楞纸箱空箱打开状态近景图.png",
+      "raw": "/assets/raw/box-brown-empty.png",
+      "cutout": "/assets/cutouts/box-brown-empty.png",
+      "rawWidth": 2720,
+      "rawHeight": 1530,
+      "cutoutWidth": 1464,
+      "cutoutHeight": 1074
+    },
+    "box-white-wrapped": {
+      "original": "素材/07_素材提示词配图/白色缠绕膜托盘货物单品近景图.jpg",
+      "raw": "/assets/raw/box-white-wrapped.jpg",
+      "cutout": "/assets/cutouts/box-white-wrapped.png",
+      "rawWidth": 2720,
+      "rawHeight": 1530,
+      "cutoutWidth": 1464,
+      "cutoutHeight": 1074
+    },
+    "agv-loaded": {
+      "original": "素材/07_素材提示词配图/AGV搬运机器人近景产品展示图.jpg",
+      "raw": "/assets/raw/agv-loaded.jpg",
+      "cutout": "/assets/cutouts/agv-loaded.png",
+      "rawWidth": 2720,
+      "rawHeight": 1530,
+      "cutoutWidth": 1464,
+      "cutoutHeight": 1074
+    },
+    "agv-idle": {
+      "original": "素材/07_素材提示词配图/AGV空载待机状态展示图.png",
+      "raw": "/assets/raw/agv-idle.png",
+      "cutout": "/assets/cutouts/agv-idle.png",
+      "rawWidth": 2720,
+      "rawHeight": 1520,
+      "cutoutWidth": 1464,
+      "cutoutHeight": 1074
+    }
+  },
+  "geometry": {
+    "truckInterior": {
+      "left": 28.516,
+      "top": 26.852,
+      "width": 65.934,
+      "height": 41.667
+    },
+    "rackBays": {
+      "rack-zone-a": [
+        {
+          "row": 0,
+          "col": 0,
+          "left": 10.347,
+          "top": 8.927,
+          "width": 16.567,
+          "height": 24.548
+        },
+        {
+          "row": 0,
+          "col": 1,
+          "left": 30.981,
+          "top": 8.927,
+          "width": 16.926,
+          "height": 24.548
+        },
+        {
+          "row": 0,
+          "col": 2,
+          "left": 52.093,
+          "top": 8.927,
+          "width": 16.806,
+          "height": 24.548
+        },
+        {
+          "row": 0,
+          "col": 3,
+          "left": 72.967,
+          "top": 8.927,
+          "width": 16.388,
+          "height": 24.548
+        },
+        {
+          "row": 1,
+          "col": 0,
+          "left": 10.347,
+          "top": 39.957,
+          "width": 16.567,
+          "height": 24.123
+        },
+        {
+          "row": 1,
+          "col": 1,
+          "left": 30.981,
+          "top": 39.957,
+          "width": 16.926,
+          "height": 24.123
+        },
+        {
+          "row": 1,
+          "col": 2,
+          "left": 52.093,
+          "top": 39.957,
+          "width": 16.806,
+          "height": 24.123
+        },
+        {
+          "row": 1,
+          "col": 3,
+          "left": 72.967,
+          "top": 39.957,
+          "width": 16.388,
+          "height": 24.123
+        },
+        {
+          "row": 2,
+          "col": 0,
+          "left": 10.347,
+          "top": 69.288,
+          "width": 16.567,
+          "height": 25.292
+        },
+        {
+          "row": 2,
+          "col": 1,
+          "left": 30.981,
+          "top": 69.288,
+          "width": 16.926,
+          "height": 25.292
+        },
+        {
+          "row": 2,
+          "col": 2,
+          "left": 52.093,
+          "top": 69.288,
+          "width": 16.806,
+          "height": 25.292
+        },
+        {
+          "row": 2,
+          "col": 3,
+          "left": 72.967,
+          "top": 69.288,
+          "width": 16.388,
+          "height": 25.292
+        }
+      ],
+      "rack-zone-b": [
+        {
+          "row": 0,
+          "col": 0,
+          "left": 8.911,
+          "top": 8.82,
+          "width": 17.883,
+          "height": 25.399
+        },
+        {
+          "row": 0,
+          "col": 1,
+          "left": 30.323,
+          "top": 8.82,
+          "width": 17.225,
+          "height": 25.399
+        },
+        {
+          "row": 0,
+          "col": 2,
+          "left": 51.615,
+          "top": 14.346,
+          "width": 17.404,
+          "height": 19.872
+        },
+        {
+          "row": 0,
+          "col": 3,
+          "left": 72.727,
+          "top": 8.82,
+          "width": 18.182,
+          "height": 25.399
+        },
+        {
+          "row": 1,
+          "col": 0,
+          "left": 8.911,
+          "top": 40.808,
+          "width": 17.883,
+          "height": 25.08
+        },
+        {
+          "row": 1,
+          "col": 1,
+          "left": 30.323,
+          "top": 40.808,
+          "width": 17.225,
+          "height": 25.08
+        },
+        {
+          "row": 1,
+          "col": 2,
+          "left": 51.615,
+          "top": 40.808,
+          "width": 17.404,
+          "height": 25.08
+        },
+        {
+          "row": 1,
+          "col": 3,
+          "left": 72.727,
+          "top": 40.808,
+          "width": 18.182,
+          "height": 25.08
+        },
+        {
+          "row": 2,
+          "col": 0,
+          "left": 8.911,
+          "top": 71.201,
+          "width": 17.883,
+          "height": 26.142
+        },
+        {
+          "row": 2,
+          "col": 1,
+          "left": 30.323,
+          "top": 71.201,
+          "width": 17.225,
+          "height": 26.142
+        },
+        {
+          "row": 2,
+          "col": 2,
+          "left": 51.615,
+          "top": 71.201,
+          "width": 17.404,
+          "height": 26.142
+        },
+        {
+          "row": 2,
+          "col": 3,
+          "left": 72.727,
+          "top": 71.201,
+          "width": 18.182,
+          "height": 26.142
+        }
+      ],
+      "rack-zone-c": [
+        {
+          "row": 0,
+          "col": 0,
+          "left": 10.407,
+          "top": 8.927,
+          "width": 16.447,
+          "height": 24.442
+        },
+        {
+          "row": 0,
+          "col": 1,
+          "left": 31.1,
+          "top": 8.927,
+          "width": 16.866,
+          "height": 24.442
+        },
+        {
+          "row": 0,
+          "col": 2,
+          "left": 51.734,
+          "top": 14.346,
+          "width": 17.225,
+          "height": 19.022
+        },
+        {
+          "row": 0,
+          "col": 3,
+          "left": 72.368,
+          "top": 14.346,
+          "width": 17.045,
+          "height": 19.022
+        },
+        {
+          "row": 1,
+          "col": 0,
+          "left": 10.407,
+          "top": 39.851,
+          "width": 16.447,
+          "height": 24.123
+        },
+        {
+          "row": 1,
+          "col": 1,
+          "left": 31.1,
+          "top": 39.851,
+          "width": 16.866,
+          "height": 24.123
+        },
+        {
+          "row": 1,
+          "col": 2,
+          "left": 51.734,
+          "top": 39.851,
+          "width": 17.225,
+          "height": 24.123
+        },
+        {
+          "row": 1,
+          "col": 3,
+          "left": 72.368,
+          "top": 39.851,
+          "width": 17.045,
+          "height": 24.123
+        },
+        {
+          "row": 2,
+          "col": 0,
+          "left": 10.407,
+          "top": 69.075,
+          "width": 16.447,
+          "height": 25.505
+        },
+        {
+          "row": 2,
+          "col": 1,
+          "left": 31.1,
+          "top": 69.075,
+          "width": 16.866,
+          "height": 25.505
+        },
+        {
+          "row": 2,
+          "col": 2,
+          "left": 51.734,
+          "top": 78.427,
+          "width": 17.225,
+          "height": 16.153
+        },
+        {
+          "row": 2,
+          "col": 3,
+          "left": 72.368,
+          "top": 69.075,
+          "width": 17.045,
+          "height": 25.505
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
+*.local
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.playwright-cli/
+__pycache__/
+# Source artwork retained only in the local asset library
+public/assets/raw/
+public/assets/scene/scene-hero.png

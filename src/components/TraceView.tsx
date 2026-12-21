@@ -1,0 +1,244 @@
+import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
+import {
+  ArrowLeft, ArrowUpRight, Bot, Boxes, Check, ChevronRight,
+  ClipboardList, Clock3, MapPin, Package, Play, Route, Search, Truck, UserRound, X,
+} from 'lucide-react';
+import { AGV_UNITS, BOX_CATALOG, RACK_ZONES, TRUCK_INTERIOR_RECT, TRUCK_UNITS } from '../data/mockData';
+import { cargoPhase, stageNames, stepState, traceFilters, type TraceState } from '../data/journey';
+import { search } from '../data/search';
+import type { Destination } from '../data/operations';
+import type { ActivityEvent, CargoBox, FlowStep, StageId } from '../types';
+import { IssueContext, IssueLink } from './IssueCenter';
+import './trace.css';
+
+interface Props {
+  boxId: string;
+  state: TraceState;
+  onStart: () => void;
+  events: ActivityEvent[];
+  onUpdate: (state: TraceState, boxId?: string) => void;
+  onGo: (target: Destination) => void;
+  backTitle: string;
+  onBack: () => void;
+}
+
+function ShipmentList({ boxId, state, onUpdate }: Pick<Props, 'boxId' | 'state' | 'onUpdate'>) {
+  const { query, phase } = state;
+  const container = useRef<HTMLDivElement>(null);
+  const matches = useMemo(() => {
+    const ids = new Set(search(query, 'box').map(result => result.target.id));
+    return BOX_CATALOG.filter(box => ids.has(box.id) && (phase === '全部' || cargoPhase(box) === phase));
+  }, [query, phase]);
+  useLayoutEffect(() => {
+    const el = container.current!;
+    const selected = el.querySelector('[aria-pressed="true"]');
+    if (selected) selected.scrollIntoView({ block: 'nearest' });
+    else el.scrollTop = 0;
+  }, [boxId, matches]);
+
+  return (
+    <aside className="glass-card trace-list-card">
+      <div className="trace-list-title">
+        <h2><Package size={16} />货物清单</h2>
+        <span className="tabular">{matches.length} / {BOX_CATALOG.length}</span>
+      </div>
+      <label className="trace-query">
+        <Search size={15} />
+        <input value={query} aria-label="筛选追踪货物" onKeyDown={event => {
+          if (event.key === 'Enter' && matches.length && !event.nativeEvent.isComposing) onUpdate({ query, phase }, matches[0].id);
+        }} placeholder="箱号、订单号或 SKU" onChange={event => onUpdate({ ...state, query: event.target.value })} />
+        {query && <button type="button" aria-label="清空筛选" onClick={() => onUpdate({ ...state, query: '' })}><X size={14} /></button>}
+      </label>
+      <div className="trace-filters">
+        {traceFilters.map(option => (
+          <button type="button" key={option} aria-pressed={phase === option}
+            onClick={() => onUpdate({ ...state, phase: option })}>{option}</button>
+        ))}
+      </div>
+      <div className="trace-rows" ref={container}>
+        {matches.map(box => {
+          const status = cargoPhase(box);
+          return (
+            <button key={box.id} type="button" className="trace-row" aria-pressed={boxId === box.id}
+              onClick={() => onUpdate({ query, phase }, box.id)}>
+              <img src={box.image} alt="" />
+              <span><strong>{box.code}</strong><small>{box.bayCode ?? box.truckSlotLabel} · {box.weightKg} kg</small></span>
+              <span className={'phase ' + (status === '搬运中' ? 'moving' : status === '已装车' ? 'loaded' : '')}>{status}</span>
+            </button>
+          );
+        })}
+        {!matches.length && <div className="ops-empty"><Search size={26} />没有匹配的货物
+          <button type="button" className="btn-ghost" onClick={() => onUpdate({ ...state, query: '', phase: '全部' })}>清除筛选</button>
+        </div>}
+      </div>
+    </aside>
+  );
+}
+
+const stageImages: Record<StageId, string> = {
+  receive: '/assets/cutouts/box-brown-sealed.png', shelve: '/assets/cutouts/rack-zone-a.png',
+  sort: '/assets/tracking/sorter.png', transfer: '/assets/cutouts/agv-loaded.png',
+  load: '/assets/cutouts/truck-cutaway.png', dispatch: '/assets/cutouts/truck-side.png',
+};
+
+function LoadingDiagram({ box }: { box: CargoBox }) {
+  const truck = TRUCK_UNITS.find(item => item.id === box.truckId);
+  const { left, top, width, height } = TRUCK_INTERIOR_RECT;
+  return (
+    <span className="mini-truck" aria-hidden="true">
+      <img src={stageImages.load} alt="" draggable={false} />
+      <span className="mini-grid" style={{ left: left + '%', top: top + '%', width: width + '%', height: height + '%' }}>
+        {truck?.slots.map(slot =>
+          <i key={slot.label} className={slot.state + (slot.boxId === box.id ? ' target' : '')} />)}
+      </span>
+    </span>
+  );
+}
+
+function StageStrip({ steps, selected, onSelect, parcel, rackImage, box }: {
+  box: CargoBox;
+  steps: FlowStep[]; selected: number; onSelect: (index: number) => void;
+  parcel: string; rackImage?: string;
+}) {
+  return (
+    <div className="stage-strip" role="group" aria-label="六个物流环节">
+      {steps.map((step, i) => {
+        const reached = step.done;
+        const current = step.current && !step.done;
+        const status = stepState(step);
+        const image = step.id === 'receive' ? parcel : step.id === 'shelve' && rackImage ? rackImage : stageImages[step.id];
+        const time = step.time ? (!step.done && !step.current ? '计划 ' : '') + step.time : '待安排';
+        return (
+          <button key={step.id} type="button" aria-pressed={selected === i} onClick={() => onSelect(i)}
+            aria-label={stageNames[step.id] + '，' + status + '，' + time}
+            className={'trace-stage ' + step.id + (reached ? ' reached' : '') + (current ? ' current' : '')}>
+            <span className="stage-image">
+              {step.id === 'load' ? <LoadingDiagram box={box} /> :
+                <img src={image} alt="" draggable={false} />}
+            </span>
+            <span className="stage-track">
+              <span className="stage-marker">{reached ? <Check size={15} strokeWidth={3} /> : i + 1}</span>
+            </span>
+            <strong>{stageNames[step.id]}</strong>
+            <small className="tabular">{time}</small>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function LinkedObjects({ box, onGo }: { box: CargoBox; onGo: Props['onGo'] }) {
+  const unit = AGV_UNITS.find(item => item.linkedBoxId === box.id);
+  const truck = TRUCK_UNITS.find(item => item.id === box.truckId);
+  const rack = RACK_ZONES.find(item => item.id === box.rackId);
+  return (
+    <div className="trace-links">
+      {rack && <button type="button" onClick={() => onGo({ view: 'rack', id: rack.id, position: box.bayCode })}>
+        <Boxes size={14} />{unit ? '来源' : '库位'} {box.bayCode}<ArrowUpRight size={12} />
+      </button>}
+      {unit && <button type="button" onClick={() => onGo({ view: 'agv', id: unit.id })}>
+        <Bot size={14} />{unit.code}<ArrowUpRight size={12} />
+      </button>}
+      {truck && <button type="button" onClick={() => onGo({ view: 'truck', id: truck.id, position: box.truckSlotLabel })}>
+        <Truck size={14} />{truck.code} · {box.truckSlotLabel}<ArrowUpRight size={12} />
+      </button>}
+    </div>
+  );
+}
+
+export function TraceView({ boxId, state, onStart, events, onUpdate, onGo, backTitle, onBack }: Props) {
+  const { items, open } = useContext(IssueContext);
+  const box = BOX_CATALOG.find(item => item.id === boxId) ?? BOX_CATALOG[0];
+  const steps = box.flow;
+  const latest = steps.findIndex(step => step.current);
+  const index = !state.stage ? latest : steps.findIndex(step => step.id === state.stage);
+  const step = steps[index];
+  const finished = steps.filter(s => s.done).length;
+  const rackImage = RACK_ZONES.find(r => r.id === box.rackId)?.image;
+  const related = items.filter(issue => issue.targets.some(target => target.id === box.id));
+  const changes = events.filter(event => related.some(issue => issue.id === event.issueId));
+  const pending = !step.done && !step.current;
+  const select = (i: number) => onUpdate({ ...state, stage: steps[i].id });
+
+  return (
+    <section className="detail-page view-enter trace-page" aria-label="物流全链路追踪">
+      <header className="detail-header">
+        <div className="detail-title-group">
+          <button className="back-btn" type="button" onClick={onBack} title={backTitle}><ArrowLeft size={16} /></button>
+          <h1 className="detail-title">物流全链路追踪</h1>
+          <span className="trace-date">12 月 21 日 · 演示数据</span>
+        </div>
+        <button type="button" className="btn-primary trace-play" onClick={onStart}>
+          <Play size={14} fill="currentColor" /><span aria-hidden="true">3D</span> 回放已发运样例
+        </button>
+      </header>
+      <div className="trace-layout">
+        <ShipmentList boxId={box.id} state={state} onUpdate={onUpdate} />
+        <div className="trace-main">
+          <section className="glass-card journey-card">
+            <div className="journey-meta">
+              <div>
+                <div className="journey-identity">
+                  <h2>{box.code} · {box.name}</h2>
+                  <span className="status-badge loading">{cargoPhase(box)}</span>
+                </div>
+                <p>订单 {box.orderNo}　·　{box.weightKg} kg</p>
+              </div>
+              <div className="journey-actions">
+                <IssueLink objectId={box.id} />
+                <button className="btn-ghost" type="button" onClick={() => onGo({ view: 'box', id: box.id })}>货箱详情 <ArrowUpRight size={14} /></button>
+
+              </div>
+            </div>
+            <StageStrip box={box} steps={steps} selected={index} onSelect={select} parcel={box.image} rackImage={rackImage} />
+            <div className="stage-legend">
+              <span className="trace-progress">已完成 <strong>{finished} / {steps.length}</strong> 个环节</span>
+              <div><span>已完成</span><span>进行中</span><span>未完成</span></div>
+              {index !== latest && <button type="button" onClick={() => select(latest)}>回到当前环节</button>}
+            </div>
+          </section>
+
+          <div className="trace-bottom">
+            <section className="glass-card trace-info" aria-live="polite">
+              <div className="trace-panel-head">
+                <h2><Route size={16} />环节详情</h2>
+                <span className="trace-position">0{index + 1} / 06</span>
+              </div>
+              <div className="trace-headline">
+                <strong>{stageNames[step.id]}</strong>
+                <span className={'status-badge ' + (step.done ? 'active' : pending ? 'ready' : 'loading')}>{stepState(step)}</span>
+              </div>
+              <p className="trace-description">{step.node}</p>
+              <div className="stage-details">
+                <div><span><Clock3 size={13} />{pending ? '计划时间' : step.done ? '完成时间' : '开始时间'}</span><b>{step.time || '待安排'}</b></div>
+                <div><span><MapPin size={13} />{step.id === 'dispatch' ? '目的地' : '作业位置'}</span><b>{step.place}</b></div>
+                <div><span><UserRound size={13} />执行人 / 设备</span><b>{step.operator}</b></div>
+              </div>
+              <LinkedObjects box={box} onGo={onGo} />
+            </section>
+            <section className="glass-card trace-log">
+              <div className="trace-panel-head">
+                <h2><ClipboardList size={16} />作业记录</h2>
+                <span>最新在前</span>
+              </div>
+              <div className="trace-events" key={box.code + '-' + latest + '-' + (changes[0]?.id ?? '')}>
+                {changes.map(event => (
+                  <button key={event.id} type="button" onClick={() => open(event.issueId)} className="trace-event operation">
+                    <time>{event.time.slice(0, 5)}</time><b>调度</b><span>{event.title}</span><ArrowUpRight size={13} />
+                  </button>
+                ))}
+                {steps.slice(0, latest + 1).reverse().map((event, offset) => (
+                  <button key={event.id} type="button" onClick={() => select(latest - offset)}
+                    className={'trace-event' + (event === step ? ' selected' : '')}>
+                    <time>{event.time}</time><b>{stageNames[event.id]}</b><span>{event.node}</span><ChevronRight size={14} />
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
