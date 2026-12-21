@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowUpRight, Bot, Boxes, Check, ChevronLeft, ChevronRight, Focus, LayoutGrid, MapPin,
-  Maximize, Package, Pause, Play, RotateCcw, Route, Truck, X,
+  ArrowLeft, ArrowUpRight, Bot, Boxes, Check, ChevronLeft, ChevronRight, Expand, Focus, LayoutGrid, MapPin,
+  Maximize, Package, Pause, Play, RotateCcw, Route, Shrink, Truck, X,
 } from 'lucide-react';
 import { archive, stageNames } from '../data/journey';
 import type { Destination } from '../data/operations';
@@ -15,30 +15,39 @@ interface Props {
   onExit: () => void;
 }
 
-function Warehouse({ player }: Pick<Props, 'player'>) {
+function Warehouse({ player, expanded, onExpand }: {
+  player: Playback;
+  expanded: boolean;
+  onExpand: () => void;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const label = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'flat'>('loading');
-  const { head, frame } = player;
+  const { head, frame, buffering } = player;
   useEffect(() => {
-    let disposed = false;
-    let unmount: (() => void) | undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    buffering.current = true;
     async function init() {
       if (!canvas.current?.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' })) {
         setStatus('flat');
         return;
       }
       const { mountWarehouse } = await import('./renderer');
-      if (disposed) return;
-      unmount = mountWarehouse(canvas.current!, label.current!, head);
-      setStatus('ready');
+      if (signal.aborted) return;
+      await mountWarehouse(canvas.current!, label.current!, head, signal);
+      if (!signal.aborted) setStatus('ready');
     }
-    init().catch(() => { if (!disposed) setStatus('flat'); });
-    return () => { disposed = true; unmount?.(); };
-  }, [head]);
+    init().catch(error => {
+      if (signal.aborted) return;
+      console.warn('无法加载仓储三维模型，切换到侧视图', error);
+      setStatus('flat');
+    }).finally(() => { if (!signal.aborted) buffering.current = false; });
+    return () => { controller.abort(); buffering.current = false; };
+  }, [head, buffering]);
 
   return (
-    <div className="warehouse" aria-label="仓内作业演示">
+    <div className="warehouse" data-state={status} aria-label="仓内作业演示">
       <canvas ref={canvas} aria-label="物流全链路三维场景" />
       <div ref={label} className="parcel-tag" hidden={status !== 'ready'}>{archive.code}</div>
       {status === 'loading' && <span className="scene-warming">正在载入仓库场景…</span>}
@@ -50,6 +59,10 @@ function Warehouse({ player }: Pick<Props, 'player'>) {
       <div className="camera-switch" aria-label="回放视角">
         <button type="button" aria-pressed={!player.wide} onClick={() => player.wide && player.camera()}><Focus size={15} />跟随货物</button>
         <button type="button" aria-pressed={player.wide} onClick={() => !player.wide && player.camera()}><Maximize size={14} />全景</button>
+        <button type="button" className="scene-expand" onClick={onExpand} aria-expanded={expanded}
+          title={expanded ? '恢复布局 (Esc)' : '放大画面'} aria-label={expanded ? '恢复布局' : '放大画面'}>
+          {expanded ? <Shrink size={16} /> : <Expand size={16} />}
+        </button>
       </div>
     </div>
   );
@@ -133,6 +146,17 @@ export function PlaybackView({ player, snapshot, onExit, onBack, backTitle, onGo
   onGo: (target: Destination) => void;
   onHome: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!expanded) return;
+    function restore(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open], [aria-modal="true"]')) {
+        setExpanded(false);
+      }
+    }
+    window.addEventListener('keydown', restore);
+    return () => window.removeEventListener('keydown', restore);
+  }, [expanded]);
   const { box, zone, robot, vehicle } = snapshot;
   const { frame: f } = player;
   const links = [
@@ -144,7 +168,7 @@ export function PlaybackView({ player, snapshot, onExit, onBack, backTitle, onGo
       target: { view: 'truck', id: vehicle.id, position: slotCode } },
   ] as const;
   return (
-    <section className="detail-page view-enter playback-page" aria-label="物流全链路追踪">
+    <section className={`detail-page view-enter playback-page${expanded ? ' is-expanded' : ''}`} aria-label="物流全链路追踪">
       <div className="detail-header">
         <div className="detail-title-group">
           <button type="button" className="back-btn" onClick={onBack} title={backTitle}><ArrowLeft size={16} /></button>
@@ -153,7 +177,7 @@ export function PlaybackView({ player, snapshot, onExit, onBack, backTitle, onGo
         <button className="btn-ghost" type="button" onClick={onExit}><X size={14} />退出回放</button>
       </div>
       <div className="replay-layout">
-        <Warehouse player={player} />
+        <Warehouse player={player} expanded={expanded} onExpand={() => setExpanded(on => !on)} />
         <aside className="glass-card replay-inspector">
           <div className="replay-clock"><span>{f.departed ? '已发运' : player.playing ? '回放中' : '已暂停'}</span><time>{f.time}</time></div>
           <button className="replay-identity" type="button" onClick={() => onGo({ view: 'box', id: box.id })}>

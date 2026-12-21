@@ -14,6 +14,7 @@ interface PlaybackFrame extends Playhead {
 export type LivePlayhead = { current: PlaybackFrame };
 
 export function usePlayback(initial: boolean, blocked: boolean) {
+  const buffering = useRef(initial);
   const head = useRef<PlaybackFrame>({ active: initial, playing: initial, speed: 1, time: 0, wide: false, blocked });
   const [view, setView] = useState(head.current);
   const publish = (patch: Partial<Playhead>) => {
@@ -35,7 +36,7 @@ export function usePlayback(initial: boolean, blocked: boolean) {
     function tick(now: number) {
       const state = head.current;
       if (!state.playing || !state.active || state.blocked) return;
-      const elapsed = Math.max(0, Math.min(now - last, 175));
+      const elapsed = buffering.current ? 0 : Math.max(0, Math.min(now - last, 175));
       last = now;
       const time = Math.min(duration, state.time + elapsed * state.speed);
       head.current = { ...state, time, playing: time < duration };
@@ -50,9 +51,12 @@ export function usePlayback(initial: boolean, blocked: boolean) {
   }, [view.active, view.playing, blocked]);
 
   return {
-    ...view, blocked, head,
+    ...view, blocked, head, buffering,
     frame: motionAt(view.time),
-    start: () => publish({ active: true, time: 0, playing: true, speed: 1, wide: false }),
+    start: () => {
+      buffering.current = true;
+      publish({ active: true, time: 0, playing: true, speed: 1, wide: false });
+    },
     exit: () => publish({ active: false, time: 0, playing: false }),
     toggle: () => publish(head.current.time >= duration ? { time: 0, playing: true } : { playing: !head.current.playing }),
     seek: (ms: number, play = false) => publish({ time: Math.min(duration, Math.max(ms, 0)), playing: play && ms < duration }),

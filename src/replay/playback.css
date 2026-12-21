@@ -77,7 +77,15 @@
   color: #475569;
 }
 .camera-switch button { height: 29px; padding: 0 10px; border-radius: 7px; }
-.camera-switch button:hover { color: #2563eb; }
+.camera-switch button:hover { color: #2563eb; background: #f1f6ff; }
+.camera-switch .scene-expand { margin-left: 4px; padding-inline: 8px; }
+.camera-switch .scene-expand[aria-expanded="true"] { color: #144fd4; }
+.app-shell:has(.playback-page.is-expanded) > .top-nav,
+.playback-page.is-expanded :is(.detail-header, .replay-inspector) { display: none; }
+.playback-page.is-expanded { padding: 0; gap: 0; }
+.playback-page.is-expanded .replay-layout { grid-template-columns: minmax(0, 1fr); }
+.playback-page.is-expanded :is(.warehouse, .playback-dock) { border-radius: 0; border: 0; }
+.playback-page.is-expanded .playback-dock { padding-inline: clamp(14px, 5vw, 110px); }
 .camera-switch button[aria-pressed=true] { color: #144fd4; background: #e6efff; }
 .replay-inspector { display: flex; flex-direction: column; padding: clamp(15px, 1.45vw, 24px); overflow: auto; min-height: 0; }
 .replay-inspector > * { flex-shrink: 0; }
@@ -203,4 +211,7 @@
   .replay-layout { gap: 8px; grid-template-columns: minmax(0, 1fr) 245px; }
   .replay-inspector { padding-inline: 12px; }
   .camera-switch button { padding-inline: 6px; }
+}
+@media (max-width: 790px) {
+  .playback-page:not(.is-expanded) .camera-switch { top: auto; bottom: 12px; }
 }

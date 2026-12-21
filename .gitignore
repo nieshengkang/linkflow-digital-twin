@@ -12,6 +12,7 @@ Thumbs.db
 .idea/
 .playwright-cli/
 __pycache__/
+*.blend[0-9]*
 # Source artwork retained only in the local asset library
 public/assets/raw/
 public/assets/scene/scene-hero.png

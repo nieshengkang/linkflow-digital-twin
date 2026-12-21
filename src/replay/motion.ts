@@ -35,8 +35,9 @@ export function motionAt(ms: number) {
   const diverter = laneOffset * (shift - move(3.14, 3.38));
   const hoist = move(1.02, 1.36) - move(2.26, 2.44);
   const fork = move(1.37, 1.78) - move(2.04, 2.26);
-  const deck = .72 + .33 * (move(2.68, 2.88) - move(4.52, 4.72))
-    + .33 * (move(4, 4.27) - move(4.52, 4.72));
+  // Travel low between the sorting belt and the higher vehicle bed.
+  const deck = .72 + .33 * (move(2.68, 2.88) - move(3.12, 3.34))
+    + .66 * (move(3.94, 4.27) - move(4.52, 4.75));
   const unloaded = s >= 4.43;
   const onAgv = s >= 3.1 && !unloaded;
   const onRack = s >= marks[1] && s < 2.1;

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --port 5173 --host 0.0.0.0",
     "build": "tsc -b && vite build",
-    "test": "node --experimental-strip-types --test tests/linkage.test.mjs tests/operations.test.mjs tests/journey.test.mjs tests/playback.test.mjs",
+    "test": "node --experimental-strip-types --test tests/linkage.test.mjs tests/operations.test.mjs tests/journey.test.mjs tests/playback.test.mjs tests/warehouse.test.mjs",
     "preview": "vite preview --port 4173 --host 0.0.0.0"
   },
   "dependencies": {
