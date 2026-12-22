@@ -53,7 +53,7 @@ function ObjectCard({ player, snapshot, onGo, locate }: SceneProps & { locate?: 
 
 const stationNames = ['收货口', bayCode, '分拣口 02', 'AGV-02', slotCode, '园区出口'];
 
-function Warehouse({ player, snapshot, onGo }: SceneProps) {
+export function Warehouse({ player, snapshot, onGo, onExpand }: SceneProps & { onExpand?: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const label = useRef<HTMLButtonElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -132,7 +132,7 @@ function Warehouse({ player, snapshot, onGo }: SceneProps) {
         <button type="button" aria-pressed={!manual && player.wide} onClick={() => player.camera(true)}><Maximize size={14} />全景</button>
         {ready && <button type="button" aria-pressed={manual} title="拖动旋转，右键平移，滚轮缩放"
           onClick={() => api.current?.free()}><Orbit size={15} />自由</button>}
-        <button type="button" className="scene-expand" onClick={() => setExpanded(v => !v)} aria-expanded={expanded}
+        <button type="button" className="scene-expand" onClick={() => onExpand ? onExpand() : setExpanded(v => !v)} aria-expanded={expanded}
           title={expanded ? '恢复布局 (Esc)' : '放大画面'} aria-label={expanded ? '恢复布局' : '放大画面'}>
           {expanded ? <Shrink size={16} /> : <Expand size={16} />}
         </button>

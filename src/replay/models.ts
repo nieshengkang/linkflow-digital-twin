@@ -22,7 +22,7 @@ export async function warehouseAsset() {
   return root;
 }
 
-function decal(parent: T.Object3D, title: string, xyz: [number, number, number], width: number, height: number,
+export function decal(parent: T.Object3D, title: string, xyz: [number, number, number], width: number, height: number,
   background = '#f9fbff', ink = '#16417c', rotation = 0) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(94 * width / height);
@@ -49,7 +49,7 @@ function decal(parent: T.Object3D, title: string, xyz: [number, number, number],
   return badge;
 }
 
-function contactTexture() {
+export function contactTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const g = canvas.getContext('2d')!;

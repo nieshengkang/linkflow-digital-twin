@@ -10,7 +10,7 @@ import type { LivePlayhead } from './usePlayback';
 
 // Procedural HDR softboxes model the long roof apertures, window bands and
 // bright loading doors. They give the rollers, glazing and paint distinct lusters.
-function skylights(renderer: T.WebGLRenderer) {
+export function skylights(renderer: T.WebGLRenderer) {
   const w = 256, h = 128;
   const pixels = new Float32Array(w*h*4);
   for (let y = 0; y < h; ++y) {

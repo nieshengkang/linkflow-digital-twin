@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { AGV_UNITS, BOX_CATALOG, RACK_ZONES, TRUCK_UNITS } from './data/mockData';
 import { checkTask, initialOperations, issuesFor, setIssue, taskChecks, type Destination, type IssueTab } from './data/operations';
 import type { SearchState } from './data/search';
-import { useSimulatedMetrics } from './hooks/useSimulatedMetrics';
+import { useHub } from './hub/useHub';
 import type { RackFilter, ViewId } from './types';
 import { archive, initialTrace, type TraceState } from './data/journey';
 import { Controls, PlaybackView, ReplayBar } from './replay/PlaybackView';
 import { sceneSelection } from './replay/inspection';
 import { usePlayback } from './replay/usePlayback';
-import { bayCode, liveData, project, replayAgv, replayRack, replayTruck, shipmentId, slotCode } from './replay/projection';
+import { bayCode, project, replayAgv, replayRack, replayTruck, shipmentId, slotCode } from './replay/projection';
 import { TraceView } from './components/TraceView';
 import { TopNav } from './components/TopNav';
 import { HomeView } from './components/HomeView';
@@ -34,7 +34,7 @@ interface Screen {
   trace: TraceState;
   agv?: string;
   panel?: Panel;
-  focus?: 'overview' | Destination['view'];
+  focus?: boolean;
 }
 
 const home: Screen = {
@@ -59,18 +59,26 @@ function initialScreens(): Screen[] {
 
 export default function App() {
   const [screens, setScreens] = useState<Screen[]>(initialScreens);
-  const [paused, setPaused] = useState(false);
-  const playhead = useRef(0);
   const screen = screens[screens.length - 1];
   const savedScreens = useRef<Screen[]>([home, { ...home, view: 'trace' }]);
   const player = usePlayback(code === archive.code, !!screen.panel);
   const projection = player.active ? project(player.frame) : undefined;
-  const data = projection ?? liveData;
-  const metrics = useSimulatedMetrics(paused || player.active);
+  const hub=useHub(player.active || !!screen.panel);
+  const data = projection ?? hub.snapshot;
+  const metrics = hub.snapshot.dashboard;
   const dashboard = projection?.dashboard ?? metrics;
-  const stopped = player.active ? !player.playing || player.blocked : paused;
+  const stopped = player.active ? !player.playing || player.blocked : hub.stopped;
   const [operations, setOperations] = useState(() => initialOperations(metrics.nowMs));
   const savedOperations = useRef(operations);
+  // The URL represents the visible shipment, including after closing a deep-linked replay.
+  const traceCode = player.active ? archive.code : screen.view === 'trace' ? screen.boxId.toUpperCase() : null;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('trace') === traceCode) return;
+    if (traceCode) url.searchParams.set('trace', traceCode);
+    else url.searchParams.delete('trace');
+    window.history.replaceState(window.history.state, '', url);
+  }, [traceCode]);
   const startReplay = () => {
     savedScreens.current = screens;
     savedOperations.current = operations;
@@ -82,13 +90,20 @@ export default function App() {
     setOperations(savedOperations.current);
     setScreens(savedScreens.current);
   };
-  const issues = issuesFor(operations);
+  const issues = issuesFor(operations).map(issue=>{
+    if (player.active) return issue;
+    const truck=data.trucks[0], reserved=truck.slots.filter(s=>s.state==='reserved').length;
+    if(issue.id==='dock') return {...issue,description:truck.code+' 当前预留 '+reserved+' 位，已装 '+truck.palletCount+' 位。请核对接驳安排。'};
+    if(issue.id==='route') return {...issue,description:'BX-4092 当前位于 '+data.boxes[0].locationLabel+'。请复核 1 号装卸口与目标位 T1-B2。'};
+    return issue;
+  });
   const active = issues.filter(issue => issue.stage !== 'closed');
   const checked = taskChecks(operations);
   const pending = data.trucks.flatMap(truck => truck.tasks
     .filter(task => !(checked[truck.id + '/' + task.id] ?? task.done))
     .map(() => truck.id));
-  const events = [...operations.events, ...metrics.events].sort((a, b) => b.at! - a.at!).slice(0, 12);
+  const visibleActions = operations.events.filter(event => event.at! <= metrics.nowMs);
+  const events = [...visibleActions, ...metrics.events].sort((a, b) => b.at! - a.at!).slice(0, 12);
 
   const previous = screens[screens.length - 2] ?? home;
   const { panel, focus } = screen;
@@ -121,22 +136,35 @@ export default function App() {
       setScreens(view === 'home' ? [replayHome] : [replayHome, { ...replayHome, view }]);
       return;
     }
-    if (view === screen.view) return;
+    if (view === screen.view && !(view === 'home' && screen.focus)) return;
     if (view === 'trace') {
       let id = screen.boxId;
+      const selected = screen.view === 'home' && hub.selection;
+      if (selected) {
+        if (selected.view === 'box') id = selected.id;
+        if (selected.view === 'agv') id = data.units.find(u => u.id === selected.id)?.linkedBoxId ?? id;
+        if (selected.view === 'rack') {
+          const bays = data.racks.find(r => r.id === selected.id)?.bays;
+          id = bays?.find(b => b.bayCode === selected.position)?.boxId ?? bays?.find(b => b.boxId)?.boxId ?? id;
+        }
+        if (selected.view === 'truck') {
+          const slots = data.trucks.find(t => t.id === selected.id)?.slots;
+          id = slots?.find(s => s.id === selected.position)?.boxId ?? slots?.find(s => s.boxId)?.boxId ?? id;
+        }
+      }
       if (screen.view === 'rack') {
-        const zone = RACK_ZONES.find(r => r.id === screen.rackId);
+        const zone = data.racks.find(r => r.id === screen.rackId);
         id = zone?.bays.find(b => b.bayCode === screen.bay)?.boxId ?? zone?.bays.find(b => b.boxId)?.boxId ?? id;
       }
       if (screen.view === 'truck') {
-        const slots = TRUCK_UNITS.find(t => t.id === screen.truckId)!.slots;
+        const slots = data.trucks.find(t => t.id === screen.truckId)!.slots;
         id = slots.find(slot => slot.id === screen.slot)?.boxId ?? slots.find(slot => slot.state === 'reserved')?.boxId
           ?? slots.find(slot => slot.state === 'priority')?.boxId ?? slots.find(slot => slot.boxId)?.boxId ?? id;
       }
       open('trace', id);
       return;
     }
-    const base = { ...screen, panel: undefined, agv: undefined, view: 'home' as const };
+    const base = { ...screen, panel: undefined, agv: undefined, focus: false, view: 'home' as const };
     setScreens(view === 'home' ? [base] : [base, { ...base, view }]);
   };
   const onBack = () => setScreens(stack => stack.length > 1 ? stack.slice(0, -1) : [home]);
@@ -153,8 +181,12 @@ export default function App() {
   const closePanel = () => update({ panel: undefined });
   const inspected: Destination | undefined = screen.agv ? { view:'agv', id:screen.agv }
     : screen.view === 'rack' ? { view:'rack', id:screen.rackId, position:screen.bay }
-    : screen.view === 'box' ? { view:'box', id:screen.boxId }
-    : screen.view === 'truck' ? { view:'truck', id:screen.truckId } : undefined;
+    : screen.view === 'box' || (!projection && screen.view === 'trace') ? { view:'box', id:screen.boxId }
+    : screen.view === 'truck' ? { view:'truck', id:screen.truckId, position:screen.slot } : undefined;
+  const locateLive = !projection && inspected ? () => {
+    hub.pick(inspected,true);
+    setScreens(stack => [...stack.slice(-15), { ...home, boxId:screen.boxId, focus:true }]);
+  } : undefined;
   const model = projection && inspected && sceneSelection(inspected, projection);
   const locateModel = model ? () => {
     player.showModel(model);
@@ -165,9 +197,15 @@ export default function App() {
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.repeat || panel) return;
+      if (event.key === 'Escape' && screen.view === 'home' && !screen.agv && !projection && hub.selection) {
+        event.preventDefault();
+        hub.pick(null);
+        hub.orbit.current=null;
+        return;
+      }
       if (event.key === 'Escape' && screen.view === 'home' && !screen.agv && focus) {
         event.preventDefault();
-        update({ focus: focus === 'overview' ? undefined : 'overview' });
+        update({ focus: false });
         return;
       }
       const typing = event.target instanceof HTMLElement && event.target.closest('input,select,textarea,[contenteditable]');
@@ -178,27 +216,28 @@ export default function App() {
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [screen]);
+  }, [screen,hub.selection,player.active]);
 
   return (
     <IssueContext.Provider value={{ items: issues, open: showIssues }}>
       <div className="app-shell">
         <TopNav activeView={screen.view} onNavigate={navigate} paused={stopped} replay={player.active}
           onSearch={showSearch} onIssues={() => showIssues()} issueCount={active.length}
-          onTogglePause={player.active ? player.toggle : () => setPaused(v => !v)} dateStr={dashboard.dateStr} timeStr={dashboard.timeStr} />
+          onTogglePause={player.active ? player.toggle : hub.toggle} dateStr={dashboard.dateStr} timeStr={dashboard.timeStr} />
         {player.active && screen.view !== 'trace' && (
           <ReplayBar player={player} onLocate={screen.agv ? undefined : locateModel} onReturn={() => navigate('trace')} onExit={exitReplay} />
         )}
         <main className="main-stage">
           {screen.view === 'home' && (
-            <HomeView playhead={playhead} paused={stopped} {...metrics} {...projection?.dashboard} projection={projection}
+            <HomeView hub={hub} player={player} paused={stopped} {...metrics} {...projection?.dashboard} projection={projection}
               events={projection?.events ?? events} pendingTasks={pending.length} pendingTruckId={pending[0]}
               focus={focus} onFocus={next => update({ focus: next })} onGo={go}
-              onOpenRack={id => open('rack', id)} onOpenTruck={id => open('truck', id)}
-              onOpenBox={id => open('box', id)} onOpenAgv={openAgv} onNavigate={open} />
+              origin={focus && (previous.view !== 'home' || previous.agv) ? back : undefined}
+              onOpenTruck={id => open('truck', id)}
+              onOpenAgv={openAgv} onNavigate={open} />
           )}
           {screen.view === 'truck' && (
-            <TruckDetailView {...back} onTrace={openTrace} trucks={data.trucks} selectedTruckId={screen.truckId}
+            <TruckDetailView {...back} onLocate={locateLive} onTrace={openTrace} trucks={data.trucks} selectedTruckId={screen.truckId}
               onSelectTruck={truckId => update({ truckId, slot: undefined })}
               selectedSlotId={screen.slot} onSelectSlot={slot => update({ slot })}
               showCutaway={!screen.exterior} onToggleCutaway={() => update({ exterior: !screen.exterior })}
@@ -206,14 +245,14 @@ export default function App() {
               onOpenBox={openBox} />
           )}
           {screen.view === 'rack' && (
-            <RackDetailView {...back} racks={data.racks} selectedRackId={screen.rackId}
+            <RackDetailView {...back} onLocate={locateLive} racks={data.racks} selectedRackId={screen.rackId}
               selectedBayCode={screen.bay} filter={screen.filter}
               onSelectRack={rackId => update({ rackId, bay: undefined })}
               onSelectBay={bay => update({ bay })} onFilter={filter => update({ filter, bay: undefined })}
               onOpenBox={openBox} />
           )}
           {screen.view === 'box' && (
-            <BoxDetailView {...back} onTrace={openTrace} boxes={data.boxes} units={data.units} selectedBoxId={screen.boxId}
+            <BoxDetailView {...back} onLocate={locateLive} onTrace={openTrace} boxes={data.boxes} units={data.units} selectedBoxId={screen.boxId}
               onSelectBox={boxId => update({ boxId, trace: initialTrace })}
               onOpenAgv={id => open('agv', id)}
               onOpenRack={(id, bay) => open('rack', id, bay)}
@@ -223,18 +262,18 @@ export default function App() {
             <PlaybackView {...back} player={player} snapshot={projection} onExit={exitReplay} onGo={go} onHome={() => navigate('home')} />
           )}
           {screen.view === 'trace' && !projection && (
-            <TraceView {...back} state={screen.trace} boxId={screen.boxId} onGo={go} events={operations.events}
+            <TraceView {...back} snapshot={hub.snapshot} onLocate={locateLive!} dateStr={dashboard.dateStr} state={screen.trace} boxId={screen.boxId} onGo={go} events={visibleActions}
               onUpdate={(trace, boxId) => update({ trace, boxId: boxId ?? screen.boxId })}
               onStart={startReplay} />
           )}
         </main>
         {screen.agv && !panel && (
-          <AgvDrawer onLocate={locateModel} replayControls={player.active && <Controls player={player} mini />}
+          <AgvDrawer onLocate={locateModel ?? locateLive} replayControls={player.active && <Controls player={player} mini />}
             onTrace={openTrace} units={data.units} selectedId={screen.agv} onSelect={agv => update({ agv })}
             liveBattery={metrics.agvBattery} onClose={onBack} onOpenBox={openBox} onSearch={showSearch} />
         )}
         {panel?.kind === 'search' && (
-          <GlobalSearch projection={projection} state={panel.search} onChange={search => update({ panel: { kind: 'search', search } })}
+          <GlobalSearch projection={data} state={panel.search} onChange={search => update({ panel: { kind: 'search', search } })}
             onGo={target => !projection && screen.view === 'trace' && target.view === 'box' ? openTrace(target.id) : go(target)}
             onClose={closePanel} />
         )}

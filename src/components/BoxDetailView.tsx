@@ -1,4 +1,5 @@
 import { stageNames, stepState } from '../data/journey';
+import { jobFor } from '../hub/plan';
 import { IssueLink } from './IssueCenter';
 import { useSlideTransition } from '../hooks/useSlideTransition';
 import {
@@ -13,6 +14,7 @@ import type { AgvUnit, CargoBox } from '../types';
 import { FEATURED_IDS } from '../data/mockData';
 
 interface BoxDetailViewProps {
+  onLocate?: () => void;
   onTrace: (id: string) => void;
   boxes: CargoBox[];
   units: AgvUnit[];
@@ -31,7 +33,7 @@ export function BoxDetailView({
   onSelectBox,
   onBack,
   backTitle,
-  onTrace, onOpenAgv, onOpenRack,
+  onTrace, onOpenAgv, onOpenRack, onLocate,
   onOpenTruck,
 }: BoxDetailViewProps) {
   const [transition, setTransition] = useSlideTransition<CargoBox>();
@@ -39,7 +41,8 @@ export function BoxDetailView({
   const currentIdx = Math.max(0, boxes.findIndex((b) => b.id === selectedBoxId));
   const box = boxes[currentIdx];
   const carrier = units.find(unit => unit.linkedBoxId === box.id);
-  const { truckId, truckSlotLabel, rackId, bayCode } = box;
+  const { truckId, truckSlotLabel } = box;
+  const { rackId, bayCode } = (onLocate && jobFor(box.id)?.box) || box;
   const featured = boxes.filter(b => FEATURED_IDS.includes(b.id));
   const thumbnails = FEATURED_IDS.includes(box.id) ? featured : [...featured.slice(0, 3), box];
 
@@ -83,6 +86,7 @@ export function BoxDetailView({
         </div>
 
         <div className="box-trace-actions">
+          {onLocate && <button className="btn-ghost hub-locate" onClick={onLocate}><MapPin size={14}/>三维定位</button>}
           <button className="btn-primary" type="button" onClick={() => onTrace(box.id)}><Route size={14} />查看全链路</button>
           <label className="box-picker">
           <span>切换货箱</span>
@@ -201,7 +205,7 @@ export function BoxDetailView({
             </div>
             <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 3 }}>
               {carrier && <button type="button" className="link-btn carrier-link" onClick={() => onOpenAgv(carrier.id)}>查看机器人 <ArrowUpRight size={13} /></button>}
-              {box.locationLabel}{bayCode && !carrier && !box.locationLabel.includes(bayCode) && `（${bayCode}）`}
+              {box.locationLabel}
             </div>
           </div>
 
@@ -222,7 +226,7 @@ export function BoxDetailView({
               {rackId && bayCode && (
                 <button type="button" className="relation-btn" onClick={() => onOpenRack(rackId, bayCode)}>
                   <span>
-                    <span className="relation-label"><Boxes size={13} /> 关联货架 · {carrier ? '出库来源' : '当前库位'}</span>
+                    <span className="relation-label"><Boxes size={13} /> 关联货架 · {carrier || box.flow[4].current || !box.bayCode ? '出库来源' : '当前库位'}</span>
                     {rackId.slice(-1).toUpperCase()}区 · {bayCode}
                   </span>
                   <ArrowUpRight size={15} />

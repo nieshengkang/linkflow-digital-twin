@@ -1,0 +1,157 @@
+"""Build the live floor independently of the BX-4028 archive. See README."""
+import sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from machines import carton, robot, lorry, conveyors
+from facility import *
+from preview import studio
+
+plan = json.loads(subprocess.check_output([
+    'node','--experimental-strip-types',str(ROOT/'art'/'hub_frames.mjs')
+], cwd=ROOT))
+first = plan['samples'][0]
+carton()
+robot()
+conveyors()
+lorry(open_top=True)
+racking([])
+
+
+def fleet(n):
+    a, b = 'AGV'+str(n), 'Truck'+str(n)
+    make_node(a,None,(0,0,0))
+    for name in ['Bumper','PearlFascia','Jack','Deck','Caster0','Caster1']:
+        key = name[:-1]+str(n)+'_'+name[-1] if name.startswith('Caster') else name+str(n)
+        instance(name,key,(0,0,0),a)
+    fork = Part('Fork'+str(n),a)
+    inner = Part('Stage'+str(n),a)
+    for s in sides:
+        fork.box(chrome,.371*s,-.038,0,.157,.076,1.417,.014)
+        inner.box(iron,.371*s,-.121,0,.229,.101,2.113,.011)
+    fork.finish()
+    inner.finish()
+    lettering('AGV-0'+str(n),a,(0,.317,.867),.363,.076)
+    make_node(b,None,(0,0,0)).scale=(1.258,1.347,1)
+    for name in ['Chassis','Cab','Trailer','Curtain']:
+        src=nodes[name]
+        instance(name,name+str(n),(0,0,0),b).location=src.location
+    for k in range(4):
+        instance('Wheel0','Wheel'+str(n)+'_'+str(k),(0,0,0),b)
+    cover = Part('Canvas'+str(n),b)
+    cover.box(blue,-3.24,0,0,6.48,.107,2.377,.02)
+    for j in range(29):
+        cover.box(sky,-.114-j*.223,.052,0,.042,.029,2.29)
+    cover.finish()
+    # Hinged side wall remains an independent object for the browser cutaway.
+    side = Part('Side'+str(n),b)
+    side.box(blue, 3.237,3.561,1.151,6.471,.123,.112)
+    side.box(blue,3.24,2.472,1.139,6.175,2.134,.064,.016)
+    for k in range(27):
+        side.box(blue,.31+k*.224,2.47,1.183,.092,2.04,.069,.015)
+    side.finish()
+    lettering('LINKFLOW','Side'+str(n),(3.233,2.51,1.222),3.216,.415,paint)
+    lettering('TRK-0'+str(n),b,(7.074,1.59,1.153),.526,.111)
+    gantry(n,plan['docks'][n-1])
+
+
+def shipments():
+    # Each root has its own identity. The freight meshes are shared instances.
+    empty = Part('Returnable')
+    empty.box(paper,0,.015,0,1.12,.03,.84)
+    for s in sides:
+        empty.box(paper,s*.547,.234,0,.027,.468,.84)
+        empty.box(paper,0,.234,s*.41,1.12,.468,.027)
+        empty.strut(paper,(0,.46,s*.41),(0,.679,s*.526),1.114,.025)
+    empty.finish()
+    for item in plan['goods']:
+        key=item['id'].upper()
+        make_node(key,None,item['point'])
+        src,scale={'brown-sealed':('Parcel',(.755,.734,.775)),
+                   'white-wrapped':('Staged1',(.625,.583,.59)),
+                   'brown-empty':('Returnable',(1,1,1))}[item['type']]
+        obj=instance(src,'Load_'+key,(0,0,0),key)
+        obj.scale=scale
+    for i,row in enumerate(plan['racks']):
+        name=['AisleA','BayB','AisleC'][i]
+        instance('BayB',name+'_Frame',(0,0,0),make_node(name+'_Zone',None,(row['x']-1.08,0,row['z'])).name)
+        lettering('ZONE    '+'ABC'[i],name+'_Zone',(1.08,5.587,.911),1.624,.303,paint,navy)
+    tray_part=Part('VacantPallet')
+    tray(tray_part,8.24,1.88,-8.5)
+    tray_part.finish()
+
+
+def pose(key,value,previous=None):
+    obj=nodes[key]
+    obj.location=coord(value['p'])
+    if 'scale' in value:
+        x,y,z=value['scale']
+        obj.scale=(x,z,y)
+    if 'roll' in value:
+        obj.rotation_euler.y=-value['roll']
+    if 'yaw' in value:
+        yaw=value['yaw']
+        if previous is not None:
+            yaw += round((obj.rotation_euler.z-yaw)/(2*pi))*2*pi
+        obj.rotation_euler.z=yaw
+
+
+prototypes=list(nodes)
+building_shell(plan['docks'])
+intake()
+for i in range(1,4):
+    fleet(i)
+shipments()
+for key in prototypes+['Returnable']:
+    bpy.data.objects.remove(nodes.pop(key),do_unlink=True)
+for key, value in first.items():
+    pose(key,value)
+bpy.ops.export_scene.gltf(filepath=str(OUT/'hub.glb'),export_format='GLB',
+                         export_image_format='JPEG',export_jpeg_quality=91,
+                         export_animations=False,export_apply=True,export_yup=True,
+                         export_cameras=False,export_lights=False)
+
+studio()
+scene.camera=make_node('Overview',None,(17,28,43),bpy.data.cameras.new('Overview'))
+scene.camera.rotation_euler=(Vector(coord((.5,1,0)))-scene.camera.location).to_track_quat('-Z','Y').to_euler()
+scene.camera.data.lens=37
+scene.frame_end=(len(plan['samples'])-1)*plan['stride']
+scene.render.fps=plan['fps']
+for sec,title in [(0,'取货'),(10,'托盘出库'),(23,'一号月台'),(37,'二号月台'),(41,'B 区取货'),(58,'补装'),(70,'发运')]:
+    scene.timeline_markers.new(title,frame=sec*scene.render.fps+1)
+for i,sample in enumerate(plan['samples']):
+    for key,value in sample.items():
+        if 0<i<len(plan['samples'])-1 and value==plan['samples'][i-1][key]==plan['samples'][i+1][key]:
+            continue
+        pose(key,value,i)
+        obj=nodes[key]
+        frame=1+i*plan['stride']
+        obj.keyframe_insert('location',frame=frame)
+        if 'scale' in value:
+            obj.keyframe_insert('scale',frame=frame)
+        if 'yaw' in value or 'roll' in value:
+            obj.keyframe_insert('rotation_euler',frame=frame)
+for obj in nodes.values():
+    if obj.animation_data and obj.animation_data.action:
+        for curve in obj.animation_data.action.fcurves:
+            for key in curve.keyframe_points:
+                key.interpolation='LINEAR'
+for image in bpy.data.images:
+    if image.source=='FILE' and image.filepath:
+        original=Path(image.filepath).resolve()
+        image.pack()
+        image.filepath_raw='//../'+original.relative_to(ROOT).as_posix()
+        for entry in image.packed_files:
+            entry.filepath=image.filepath_raw
+for area in bpy.context.screen.areas:
+    if area.type=='VIEW_3D':
+        view=area.spaces.active
+        view.region_3d.view_perspective='CAMERA'
+        view.region_3d.view_camera_zoom=8
+        view.overlay.show_overlays=False
+        view.shading.color_type='TEXTURE'
+        view.shading.show_cavity=True
+        view.shading.show_shadows=True
+scene.frame_set(1+17*scene.render.fps)
+bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'art'/'Linkflow-Hub.blend'),compress=True,relative_remap=False)
+print('HUB',len(nodes),'objects',scene.frame_end,'frames',(OUT/'hub.glb').stat().st_size,'bytes')

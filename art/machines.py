@@ -174,7 +174,7 @@ def conveyors():
         p.cyl(iron, x, 1.243, -.753, .114, .048, 'z')
     p.finish()
 
-def lorry():
+def lorry(open_top=False):
     make_node('Lorry', None, (8, 0, 0))
     m = Part('Chassis', 'Lorry')
     m.box(iron, 4.45, .925, 0, 8.67, .378, 1.654, .048)
@@ -293,7 +293,8 @@ def lorry():
         for i in range(45):
             m.cyl(chrome, .061+.113*i, 1.332, s*.392, .048, .198, 'z', 12)
         m.box(steel, 2.55, 1.351, s*.682, 5.12, .02, .047)
-        m.box(amber, 4.826, 1.407, s*.38, .067, .106, .291, .014)
+        if not open_top:
+            m.box(amber, 4.826, 1.407, s*.38, .067, .106, .291, .014)
     bridge = Part('Bridge', 'Lorry', (.008, 1.376, 0))
     bridge.box(steel, -.132, -.039, 0, .268, .078, 1.31)
     for z in (-.63, .63):
@@ -301,12 +302,14 @@ def lorry():
     bridge.finish()
     m.box(steel, 3.24, 2.529, -1.128, 6.477, 2.307,.077)
     front(m, inside, .055,1.38,6.385,3.524,-1.086,rect(615,259,1577,557))
-    for i in range(12):
-        m.box(steel, .178+i*.551, 3.546,0,.058,.061,2.181)
-    m.box(blue, 3.239, 3.627, 0, 6.494, .106, 2.363,.021)
+    if not open_top:
+        for i in range(12):
+            m.box(steel, .178+i*.551, 3.546,0,.058,.061,2.181)
+        m.box(blue, 3.239, 3.627, 0, 6.494, .106, 2.363,.021)
     m.box(blue, 6.411, 2.469, 0, .09, 2.326, 2.38)
     for s in sides:
-        m.box(blue, 3.237, 3.561, 1.151*s, 6.471,.123,.112)
+        if not open_top or s < 0:
+            m.box(blue, 3.237, 3.561, 1.151*s, 6.471,.123,.112)
         for x in (.092,6.38):
             m.box(blue, x,2.406,1.147*s,.159,2.444,.104,.016)
             for y in (1.268,3.563):
@@ -314,7 +317,8 @@ def lorry():
                 m.box(carbon,x,y,1.222*s,.061,.086,.019,.009)
         for i in range(12):
             m.box(white if i%2 else red, .366+i*.524,1.244,1.197*s,.21,.041,.011)
-            m.cyl(steel, .366+i*.524, 3.567, 1.211*s, .016, .021, 'z', 8)
+            if not open_top or s < 0:
+                m.cyl(steel, .366+i*.524, 3.567, 1.211*s, .016, .021, 'z', 8)
         for dx in (.244, 6.225):
             m.box(amber, dx, 3.564, 1.216*s, .117, .047, .021)
             m.box(white, dx, 1.216, 1.216*s, .079, .075, .021)

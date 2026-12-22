@@ -1,0 +1,222 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Bot, Boxes, Focus, Grid3X3, Layers, MapPin, Minus, Package, Pause, Play, Plus,
+  RotateCcw, Route, ScanLine, Tags, Truck, Warehouse, X } from 'lucide-react';
+import type { Destination } from '../data/operations';
+import { cargoPhase } from '../data/journey';
+import { IssueLink } from '../components/IssueCenter';
+import { beltSpeed, departures, duration, intakeIndex, intakeScan, jobFor, jobs, truckLane } from './plan';
+import type { Hub, HubView } from './useHub';
+import type { mountHub } from './scene';
+import './hub.css';
+
+const modes = [['all','全仓',Warehouse],['storage','货架',Boxes],['intake','分拣',ScanLine],['shipping','月台',Truck]] as const;
+const icons={box:Package,rack:Boxes,agv:Bot,truck:Truck};
+const names={box:'货物',rack:'货架',agv:'机器人',truck:'车辆'};
+const formatTime=(s:number)=>'0'+Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+interface Props {
+  hub: Hub;
+  onGo:(target:Destination)=>void;
+  onTrace:(id:string)=>void;
+}
+
+function Comparison({hub,close}:{hub:Hub;close:()=>void}) {
+  const {group,setGroup,snapshot:{boxes}}=hub;
+  return <section className="hub-info hub-comparison" aria-label="多货追踪">
+    <header><Layers size={17}/><strong>多货追踪</strong><span>已选 3 / {boxes.length}</span>
+      <button aria-label="关闭多货追踪" onClick={close}><X size={15}/></button></header>
+    {group.map((id,index)=>{
+      const box=boxes.find(b=>b.id===id)!;
+      return <div className="hub-watch" key={index} data-marker={index}>
+        <div>
+          <select aria-label={'追踪货物 '+(index+1)} value={id}
+            onChange={e=>{
+              const next = e.target.value;
+              hub.orbit.current=null;
+              setGroup(group.map((v,i)=>i===index?next:v));
+            }}>
+            {boxes.map(b=><option key={b.id} value={b.id} disabled={id!==b.id && group.includes(b.id)}>
+              {b.code} · {cargoPhase(b)}</option>)}
+          </select>
+          <button onClick={()=>hub.pick({view:'box',id},true)} aria-label={'跟随 '+box.code}>
+            <Focus size={14}/>跟随</button>
+        </div>
+        <small>{box.locationLabel}</small>
+      </div>;
+    })}
+    <footer><button onClick={()=>{hub.orbit.current=null;setGroup(jobs.map(j=>j.id));}}>恢复本批出库</button></footer>
+  </section>;
+}
+
+function Inspector({hub,onGo,onTrace,close}:Props & {close:()=>void}) {
+  const target=hub.selection!;
+  if(target.view==='intake') {
+    const i=intakeIndex(target.id);
+    const {active,next,seconds}=intakeScan(i,hub.time);
+    const scanAt=hub.time+seconds;
+    return <section className="hub-info" aria-label="入库预检数据">
+      <header><ScanLine size={18}/><strong>{target.id}</strong>
+        <span>{active<0?'分拣输送中':'0'+(active+1)+' 号读码中'}</span>
+        <button onClick={close} aria-label="关闭三维数据"><X size={15}/></button></header>
+      <div className="hub-body">
+        <div className="hub-pair"><span>预检件</span><b>{i%3?'封装纸箱':'缠膜托盘'} · 未入账</b></div>
+        <div className="hub-pair"><span>辊道线速</span><b>{beltSpeed.toFixed(2)} m/s</b></div>
+        <div className="hub-pair"><span>下个读码器</span><b>0{next+1} 号 · {seconds.toFixed(1)} 秒后</b></div>
+      </div>
+      <footer>
+        <button onClick={()=>hub.pick(target,!hub.following)}><Focus size={14}/>{hub.following?'取消跟随':'定位跟随'}</button>
+        <button onClick={()=>{hub.pick(target,true);hub.seek(scanAt>duration?scanAt-32:scanAt);}}>查看扫码帧</button>
+      </footer>
+    </section>;
+  }
+  const {id,view,position}=target;
+  const {boxes,units,racks,trucks}=hub.snapshot;
+  const unit=units.find(u=>u.id===id);
+  const rack=racks.find(r=>r.id===id);
+  const bay=rack?.bays.find(b=>b.bayCode===position);
+  const truck=trucks.find(t=>t.id===id);
+  const slot=truck?.slots.find(s=>s.label===position);
+  const box=boxes.find(b=>b.id===id);
+  const related=unit?.linkedBoxId ?? bay?.boxId ?? slot?.boxId;
+  const job=jobFor(id);
+  const Icon=icons[view];
+  const title=box?.code ?? unit?.code ?? truck?.code ?? bay?.bayCode ?? rack?.name;
+  const status=box ? cargoPhase(box) : unit?.statusLabel ?? truck?.statusLabel ?? rack?.statusLabel;
+  const rows=box ? [['当前',box.locationLabel],['重量',box.weightKg+' kg · '+box.qty+' '+box.unit],
+      ['去向',box.truckId ? box.truckId.toUpperCase()+' · '+box.truckSlotLabel : '待分配车辆']]
+    :unit ? [['任务',unit.currentTask],['载重',unit.loadKg+' / '+unit.maxLoadKg+' kg'],['速度',unit.speedMs.toFixed(1)+' m/s · 电量 '+unit.batteryPct+'%']]
+    :truck ? [['装载',truck.palletCount+' / '+truck.maxPallets+' 位 · '+truck.loadedKg.toLocaleString()+' kg'],
+      ['目的地',truck.destination],['装载位',slot ? slot.label+' · '+(slot.boxId?.toUpperCase()??'空位') : truck.dockLabel]]
+    :[['库位',bay ? (bay.outgoing?'出库中 · ':'')+(bay.boxId?.toUpperCase() ?? (bay.status==='empty-pallet'?'空托盘':'空库位')) : rack!.subtitle],
+      ['环境',rack!.temperature+' · 湿度 '+rack!.humidity],['分区',rack!.name]];
+  const stages:[string,number][]=job ? [['取货',job.pick+3],['搬运',job.dock-4],['装车',job.dock+5],['发运',departures[job.lane]+3]]
+    : box?.truckId ? [['查看装载位',20],['发运',departures[truckLane(box.truckId)]+3]] : [];
+  return <section className="hub-info" aria-label={names[view]+'三维数据'}>
+    <header><Icon size={18}/><strong>{title}</strong><span>{status}</span>
+      <button onClick={close} aria-label="关闭三维数据"><X size={15}/></button></header>
+    <div className="hub-body">
+      {box && <div className="hub-cargo"><img src={box.image} alt=""/><span>{box.name}<small>{box.orderNo}</small></span></div>}
+      {rows.map(([key,value])=><div className="hub-pair" key={key}><span>{key}</span><b>{value}</b></div>)}
+      {stages.length>0 && <div className="hub-stops">{stages.map(([name,at])=>
+        <button key={name} onClick={()=>{hub.seek(at);hub.pick(target,true);}}>{name}</button>)}</div>}
+      <div className="hub-links">
+        <IssueLink objectId={id}/>
+        {box && <button onClick={()=>onTrace(id)}><Route size={13}/>全链路</button>}
+        {related && <button onClick={()=>hub.pick({view:'box',id:related},true)}><Package size={13}/>{related.toUpperCase()}</button>}
+      </div>
+    </div>
+    <footer>
+      <button onClick={()=>hub.pick(target,!hub.following)} aria-pressed={hub.following}>
+        <Focus size={14}/>{hub.following?'取消跟随':'定位跟随'}</button>
+      <button onClick={()=>onGo(target)}>查看{names[view]}详情<ArrowUpRight size={14}/></button>
+    </footer>
+  </section>;
+}
+
+export function HubStage({hub,onGo,onTrace}:Props) {
+  const ref=useRef(hub);
+  const canvas=useRef<HTMLCanvasElement>(null),layer=useRef<HTMLDivElement>(null),tip=useRef<HTMLDivElement>(null);
+  const api=useRef<Awaited<ReturnType<typeof mountHub>>>(undefined);
+  const [status,setStatus]=useState<'loading'|'ready'|'flat'>('loading');
+  const [retry,setRetry]=useState(0);
+  const {snapshot,selection}=hub;
+  useLayoutEffect(()=>{ref.current=hub;});
+  useEffect(()=>{
+    const control=new AbortController();
+    const signal=control.signal;
+    const el=canvas.current!;
+    function fail() {
+      if(signal.aborted) return;
+      setStatus('flat');
+      control.abort();
+    }
+    el.addEventListener('webglcontextlost',fail,{signal});
+    async function init() {
+      if(!el.getContext('webgl2',{antialias:true,powerPreference:'high-performance'})) return fail();
+      const {mountHub}=await import('./scene');
+      if(signal.aborted) return;
+      const result=await mountHub(el,layer.current!,tip.current!,ref,signal);
+      if(!signal.aborted) {
+        api.current=result;
+        setStatus('ready');
+      }
+    }
+    init().catch(e=>{if(!signal.aborted) {console.warn('全仓模型未就绪',e);fail();}});
+    return ()=>{control.abort();api.current=undefined;};
+  },[retry]);
+  function change(view:HubView,compare=false) {
+    hub.setView(view);
+    hub.pick(null);
+    hub.setComparing(compare);
+    if (compare) hub.setLabels(true);
+    hub.setHeat(false);
+    api.current?.view(view);
+  }
+  const compare = hub.comparing && !selection;
+  const tags:Destination[]=compare ? hub.group.map(id=>({view:'box',id})) : [
+    ...jobs.map(j=>({view:'box' as const,id:j.id})),
+    {view:'agv',id:'agv-03'},{view:'rack',id:'rack-c'},{view:'truck',id:'trk-02'},
+    {view:'agv',id:'agv-01'},{view:'truck',id:'trk-03'},
+  ];
+  return <div className="hub-field" data-state={status}>
+    <canvas ref={canvas} key={retry} tabIndex={status==='ready'?0:-1} aria-label="全仓三维仿真"
+      aria-description="拖动旋转，右键平移，滚轮缩放。点击货物或设备查看数据，方向键和加减键控制视角。" />
+    {status==='loading' && <div className="hub-warm"><span/>正在载入三维仓库…</div>}
+    {status==='flat' && <>
+      <div className="hub-flat">
+        <strong>平面模式</strong>
+        <button onClick={()=>{setStatus('loading');setRetry(n=>n+1);}}>重试三维场景</button>
+        {[...snapshot.racks,...snapshot.units,...snapshot.trucks].map(obj=>
+          <button key={obj.id} onClick={()=>hub.pick({id:obj.id,view:obj.id.startsWith('rack')?'rack':obj.id.startsWith('trk')?'truck':'agv'})}>
+            {obj.code} · {obj.statusLabel}</button>)}
+      </div>
+    </>}
+    <div className="hub-hud" ref={layer} hidden={status!=='ready'}>
+      <span className="hub-beacon" hidden>{selection?.position ?? selection?.id.toUpperCase()}</span>
+      {tags.map((d,i)=>{
+        const Icon=icons[d.view];
+        const cargo=snapshot.boxes.find(b=>b.id===d.id);
+        const rack=snapshot.racks.find(r=>r.id===d.id);
+        return <button key={d.id} data-view={d.view} data-id={d.id} data-marker={compare?i:undefined} className={'hub-pin pin-'+d.view}
+          onClick={()=>hub.pick(d)}><Icon size={13}/>{rack?'C 区货架':d.id.toUpperCase()}{cargo&&<small>{cargoPhase(cargo)}</small>}</button>;
+      })}
+    </div>
+    <div className="hub-tip" hidden ref={tip}/>
+    {status==='ready' && <div className="hub-cameras" role="group" aria-label="仓库视角">
+      {modes.map(([id,title,Icon])=><button key={id} aria-pressed={hub.view===id&&!hub.following&&!compare}
+        onClick={()=>change(id)}><Icon size={14}/>{title}</button>)}
+      <button aria-pressed={compare} onClick={()=>change('all',!compare)}><Layers size={14}/>多货追踪</button>
+      <i/>
+      <button title="显示或隐藏标注" aria-label="场景标注" aria-pressed={hub.labels} onClick={()=>hub.setLabels(v=>!v)}><Tags size={15}/></button>
+      <button title="库位占用分布" aria-label="库位占用分布" aria-pressed={hub.heat} onClick={()=>{
+        if(hub.heat) hub.setHeat(false);
+        else {change('storage');hub.setHeat(true);}
+      }}><Grid3X3 size={15}/></button>
+    </div>}
+    {hub.heat && <div className="hub-key"><i/>在库<i/>出库中<i/>空位或空托盘</div>}
+    <div className="hub-foot">
+      <div className="hub-time">
+        <button title={hub.paused?'继续作业':'暂停作业'} aria-label={hub.paused?'继续仿真':'暂停仿真'} onClick={hub.toggle}>
+          {hub.paused?<Play size={13} fill="currentColor"/>:<Pause size={13} fill="currentColor"/>}</button>
+        <span className="tabular">{formatTime(hub.time)} <small>/ {formatTime(duration)}</small></span>
+        <input type="range" min={0} max={duration} step=".1" value={hub.time} aria-label="全仓仿真进度"
+          onChange={e=>hub.seek(Number(e.target.value))}/>
+        <select aria-label="仿真速度" value={hub.speed} onChange={e=>hub.setSpeed(Number(e.target.value))}>
+          {[.5,1,2,4].map(v=><option key={v} value={v}>{v}×</option>)}</select>
+      </div>
+      <label className="hub-select"><MapPin size={14}/>
+        <select aria-label="三维追踪货物" value={selection?.view==='box'?selection.id:''}
+          onChange={e=>e.target.value?hub.pick({view:'box',id:e.target.value},true):change('all')}>
+          <option value="">追踪货物</option>
+          {snapshot.boxes.map(b=><option key={b.id} value={b.id}>{b.code} · {cargoPhase(b)}</option>)}
+        </select>
+      </label>
+      {status==='ready' && <div className="hub-zoom">
+        <button title="拉近" aria-label="拉近全仓" onClick={()=>api.current?.zoom(.78)}><Plus size={16}/></button>
+        <button title="拉远" aria-label="拉远全仓" onClick={()=>api.current?.zoom(1.26)}><Minus size={16}/></button>
+        <button title="重置视角" aria-label="重置全仓视角" onClick={()=>change('all')}><RotateCcw size={15}/></button>
+      </div>}
+    </div>
+    {compare && status==='ready' && <Comparison hub={hub} close={()=>change('all')}/>}
+    {selection && <Inspector hub={hub} onGo={onGo} onTrace={onTrace} close={()=>change(hub.view,hub.comparing)}/>}
+  </div>;
+}

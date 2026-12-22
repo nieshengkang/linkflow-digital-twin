@@ -1,4 +1,5 @@
 import { liveData, type Projection } from '../replay/projection.ts';
+import type { Snapshot } from '../hub/snapshot.ts';
 import { isCarried } from './mockData.ts';
 import type { Destination } from './operations.ts';
 
@@ -20,7 +21,7 @@ export interface SearchItem {
 }
 
 const normalize = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-function buildIndex(snapshot?: Projection) {
+function buildIndex(snapshot?: Projection | Snapshot) {
   const { trucks: TRUCK_UNITS, boxes: BOX_CATALOG, racks: RACK_ZONES, units: AGV_UNITS } = snapshot ?? liveData;
   const items: SearchItem[] = [];
   for (const box of BOX_CATALOG) {
@@ -28,8 +29,8 @@ function buildIndex(snapshot?: Projection) {
     const path = [box.bayCode, carrier?.code, box.truckId && box.truckId.toUpperCase() + ' · ' + box.truckSlotLabel].filter(Boolean);
     items.push({
       group: 'box', title: box.code + ' · ' + box.name, subtitle: box.orderNo + '　' + box.sku,
-      location: box.id === snapshot?.box.id ? box.locationLabel : path.join(' → '), target: { view: 'box', id: box.id },
-      keys: [box.code, box.orderNo, box.sku, box.batchNo, box.category, box.packagingState],
+      location: snapshot && (!('box' in snapshot) || box.id === snapshot.box.id) ? box.locationLabel : path.join(' → '), target: { view: 'box', id: box.id },
+      keys: [box.code, box.orderNo, box.sku, box.batchNo, box.category, box.packagingState, ...path.map(part=>part!)],
     });
   }
   for (const truck of TRUCK_UNITS) {
@@ -54,7 +55,8 @@ function buildIndex(snapshot?: Projection) {
       target: { view: 'rack', id: rack.id }, keys: [rack.code, rack.name.slice(0, 2) + '货架', rack.id],
     });
     for (const bay of rack.bays) {
-      const state = bay.status === 'empty-pallet' ? '空托盘' : bay.status === 'empty' ? '空库位' : isCarried(bay.boxId) ? '出库中' : '在库';
+      const outgoing = snapshot && !('box' in snapshot) ? bay.outgoing : isCarried(bay.boxId);
+      const state = bay.status === 'empty-pallet' ? '空托盘' : bay.status === 'empty' ? '空库位' : outgoing ? '出库中' : '在库';
       items.push({
         group: 'rack', title: bay.bayCode + ' · ' + state,
         subtitle: bay.boxId ? bay.boxId.toUpperCase() + ' · ' + bay.sku : rack.aisle,
@@ -79,9 +81,9 @@ function buildIndex(snapshot?: Projection) {
 }
 
 const liveIndex = buildIndex();
-export function search(query: string, group: Group = 'all', snapshot?: Projection) {
+export function search(query: string, group: Group = 'all', snapshot?: Projection | Snapshot) {
   const { items, index } = snapshot ? buildIndex(snapshot) : liveIndex;
-  const quick = snapshot ? [snapshot.box.id, snapshot.vehicle.id, snapshot.zone.id, snapshot.robot.id]
+  const quick = snapshot && 'box' in snapshot ? [snapshot.box.id, snapshot.vehicle.id, snapshot.zone.id, snapshot.robot.id]
     : ['bx-3175', 'trk-01', 'rack-c', 'agv-01', 'wp-2108'];
   if (!query.trim() && group === 'all') {
     return quick.map(id => items.find(item => item.target.id === id && !item.target.position)!);

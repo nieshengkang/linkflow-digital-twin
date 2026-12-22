@@ -35,6 +35,8 @@ export function stepState(step: FlowStep) {
 export function cargoPhase(box: CargoBox) {
   if (box.flow[5].done) return '已发运';
   if (box.flow[4].done) return '已装车';
+  if (box.flow[4].current) return '装车中';
+  if (box.flow[2].current) return '分拣中';
   if (box.flow[3].current) return '搬运中';
   return '在库';
 }
@@ -98,7 +100,7 @@ export const archive = {
   ] as FlowStep[],
 };
 
-export const traceFilters = ['全部', '在库', '搬运中', '已装车'] as const;
+export const traceFilters = ['全部', '在库', '分拣中', '搬运中', '装车中', '已装车', '已发运'] as const;
 export interface TraceState {
   query: string;
   phase: (typeof traceFilters)[number];

@@ -1,0 +1,488 @@
+import * as T from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { lens, epoxyFloor } from '../replay/finish';
+import { contactTexture, decal, release } from '../replay/models';
+import { skylights } from '../replay/renderer';
+import { nearestBay } from '../replay/inspection';
+import { AGV_UNITS, BOX_CATALOG, RACK_ZONES, TRUCK_UNITS } from '../data/mockData';
+import { bayPoint, carrier, cargoPoint, docks, jobs, jobFor, posesAt, rackCentres, rackZ, slotPoint, travel, truckLane, type Point } from './plan';
+import { intakeCount, intakeId, intakeIndex, intakeScan, readers, tote } from './plan';
+import type { Hub, HubView, HubTarget } from './useHub';
+
+let asset:Promise<T.Group>|undefined;
+const rackNames=['AisleA','BayB','AisleC'];
+const presets: Record<HubView,{centre:Point; direction:Point; width:number; height:number}> = {
+  all:{centre:[2.95,1.18,.4],direction:[.235,.65,1],width:51,height:24.6},
+  storage:{centre:[-4.4,2.28,-8.5],direction:[.06,.26,1],width:30.7,height:10.3},
+  intake:{centre:[-10.48,1.21,6.4],direction:[.39,.57,1],width:20.5,height:10.5},
+  shipping:{centre:[15.76,1.96,1.66],direction:[.69,1.39,1],width:26,height:21.8},
+};
+function same(a:HubTarget|null,b:HubTarget|null) {
+  return a?.id===b?.id && a?.position===b?.position;
+}
+
+function centre(target:HubTarget,t:number):Point {
+  const {id,view,position}=target;
+  if(view==='intake') return tote(intakeIndex(id),t).p;
+  if(view==='truck') {
+    const lane=truckLane(id);
+    return position ? slotPoint(position,travel(lane,t)) : [17.4+travel(lane,t),1.68,docks[lane]];
+  }
+  if(view==='rack') return position ? bayPoint(position) : [rackCentres[RACK_ZONES.findIndex(r=>r.id===id)],2.32,rackZ];
+  if(view==='agv') {
+    const a=carrier(jobs[AGV_UNITS.findIndex(unit=>unit.id===id)],t);
+    return [a.x,.52,a.z];
+  }
+  return cargoPoint(BOX_CATALOG.find(b=>b.id===id)!,t);
+}
+
+function inTruck(target:HubTarget,t:number) {
+  if (target.view==='truck') return target.id;
+  const box=BOX_CATALOG.find(b=>b.id===target.id);
+  return box && t >= (jobFor(box.id)?.handoff ?? 0) ? box.truckId : undefined;
+}
+
+// Repeated Blender parts retain their own transform and raycast identity.
+// Upload the matrices together so all the cartons, wheels and pallets sharing
+// one primitive take just one draw call per material, also in the shadow pass.
+function batchParts(root:T.Group,meshes:T.Mesh[]) {
+  const buckets=new Map<string,T.Mesh[]>();
+  for(const mesh of meshes) {
+    if(Array.isArray(mesh.material)) continue;
+    const key=mesh.geometry.uuid+'-'+mesh.material.uuid;
+    if(!buckets.has(key)) buckets.set(key,[]);
+    buckets.get(key)!.push(mesh);
+  }
+  const batches:{list:T.Mesh[];instances:T.InstancedMesh}[]=[];
+  for(const list of buckets.values()) {
+    if(list.length<3) continue;
+    const first=list[0];
+    const instances=new T.InstancedMesh(first.geometry,first.material,list.length);
+    instances.frustumCulled=false;
+    instances.castShadow=instances.receiveShadow=true;
+    instances.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    root.add(instances);
+    for(const mesh of list) mesh.layers.set(1);
+    batches.push({list,instances});
+  }
+  return {
+    update() {
+      root.updateMatrixWorld();
+      for(const {list,instances} of batches) {
+        let count=0;
+        for(const mesh of list) {
+          if(mesh.visible && mesh.parent?.visible) instances.setMatrixAt(count++,mesh.matrixWorld);
+        }
+        instances.count=count;
+        instances.instanceMatrix.needsUpdate=true;
+      }
+    },
+    dispose(){for(const b of batches)b.instances.dispose();},
+  };
+}
+
+export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HTMLElement,
+  ref:{current:Hub},signal:AbortSignal) {
+  asset ??= new GLTFLoader().loadAsync('/assets/replay/hub.glb').then(file=>file.scene)
+    .catch(error=>{asset=undefined;throw error;});
+  const root=(await asset).clone(true);
+  if (signal.aborted) return;
+  const parts=new Map<string,T.Object3D>();
+  const solids:T.Mesh[]=[];
+  root.traverse(o=>{
+    if(o.name) parts.set(o.name,o);
+    if(!(o instanceof T.Mesh)) return;
+    solids.push(o);
+    o.castShadow=true;
+    o.receiveShadow=true;
+    if (o.material.map) o.material.map.anisotropy=8;
+  });
+  const get=(key:string)=>{
+    const part=parts.get(key);
+    if(!part) throw new Error('Missing hub object '+key);
+    return part;
+  };
+  const batches=batchParts(root,solids);
+  const targets=new Map<T.Object3D,HubTarget>();
+  const destination=(node:T.Object3D,d:HubTarget)=>node.traverse(o=>{if(o instanceof T.Mesh) targets.set(o,d);});
+  for(const box of BOX_CATALOG) destination(get(box.code),{view:'box',id:box.id});
+  for(let i=0;i<intakeCount;i++) destination(get('Tote'+i),{view:'intake',id:intakeId(i)});
+  const contact=contactTexture();
+  const plane=new T.PlaneGeometry(1,1);
+  function shade(parent:T.Object3D,x:number,z:number,w:number,h:number,opacity:number,y=.024) {
+    const shadow=new T.Mesh(plane,new T.MeshBasicMaterial({map:contact,transparent:true,depthWrite:false,opacity}));
+    shadow.rotation.x=-Math.PI/2;
+    shadow.position.set(x,y,z);
+    shadow.scale.set(w,h,1);
+    parent.add(shadow);
+  }
+  const heats:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>[]=[];
+  const empty:T.Mesh[]=[];
+  const ring=new T.Mesh(new T.RingGeometry(1.26,1.311,80),new T.MeshBasicMaterial({color:0x0bb7fc,side:T.DoubleSide}));
+  const robots:T.Mesh<T.RingGeometry,T.MeshBasicMaterial>[]=[];
+  for(let i=0;i<3;i++) {
+    const rack=get(rackNames[i]+'_Zone'), truck=get('Truck'+(i+1)), robot=get('AGV'+(i+1));
+    destination(rack,{view:'rack',id:RACK_ZONES[i].id});
+    destination(robot,{view:'agv',id:AGV_UNITS[i].id});
+    destination(truck,{view:'truck',id:TRUCK_UNITS[i].id});
+    shade(root,rackCentres[i],rackZ,12.53,3.91,.48);
+    shade(robot,0,0,3.56,3.02,.55);
+    shade(truck,4.45,0,13.71,4.77,.51);
+    for(const x of [1.274,2.394,5.888,8.146]) shade(truck,x,0,1.73,3.71,.56);
+    const halo=i===0?ring:ring.clone();
+    if(i) halo.material=ring.material.clone();
+    halo.rotation.x=-Math.PI/2;
+    halo.position.y=.032;
+    robot.add(halo);
+    robots.push(halo);
+    for(const b of RACK_ZONES[i].bays) {
+      const [x,y,z]=bayPoint(b.bayCode);
+      const mat=new T.MeshBasicMaterial({transparent:true,opacity:.4,depthWrite:false});
+      const cell=new T.Mesh(plane,mat);
+      cell.scale.set(1.99,1.43,1);
+      cell.position.set(x,y+.793,z+.954);
+      cell.visible=false;
+      root.add(cell);
+      heats.push(cell);
+      const d:HubTarget={view:'rack',id:RACK_ZONES[i].id,position:b.bayCode};
+      const tag=decal(root,b.bayCode,[x,y-.085,z+.909],.82,.136);
+      solids.push(tag);
+      targets.set(tag,d);
+      const proxy=new T.Mesh(plane,mat);
+      proxy.scale.set(2.03,1.57,1);
+      proxy.position.set(x,y+.78,z-.66);
+      proxy.visible=false;
+      root.add(proxy);
+      empty.push(proxy);
+      targets.set(proxy,d);
+    }
+  }
+  shade(root,-10.5,6.55,25.4,8.74,.23);
+  const scans=readers.map(([x,z])=>{
+    const beam=new T.Mesh(new T.BoxGeometry(.035,1.41,1.334),new T.MeshBasicMaterial({
+      color:0x00eeff,transparent:true,opacity:.53,blending:T.AdditiveBlending,depthWrite:false}));
+    beam.position.set(x,1.735,z);
+    root.add(beam);
+    return beam;
+  });
+  const scene=new T.Scene();
+  scene.background=new T.Color(0xdbe6f2);
+  const fog=scene.fog=new T.Fog(0xe5eef9,40,105);
+  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=T.PCFSoftShadowMap;
+  renderer.toneMapping=T.NeutralToneMapping;
+  const env=skylights(renderer);
+  scene.environment=env.texture;
+  scene.environmentIntensity=.58;
+  const camera=new T.PerspectiveCamera(30,2,.22,177);
+  const finish=lens(renderer,camera);
+  const floor=renderer.extensions.has('EXT_color_buffer_float')?epoxyFloor(scene):null;
+  const sun=new T.DirectionalLight(0xfff3de,2.36);
+  sun.castShadow=true;
+  sun.shadow.mapSize.set(1536,1536);
+  sun.shadow.normalBias=.018;
+  sun.shadow.bias=-.00016;
+  sun.shadow.camera.far=108;
+  const edge=new T.DirectionalLight(0xc3e7ff,1.07);
+  edge.position.set(4,5,-7);
+  scene.add(root,new T.HemisphereLight(0xf5fbff,0xbac9dc,.46),sun,sun.target,edge);
+  const controls=new OrbitControls(camera,canvas);
+  controls.minDistance=2.75;
+  controls.maxDistance=116;
+  controls.minPolarAngle=.075;
+  controls.maxPolarAngle=Math.PI/2-.065;
+  controls.rotateSpeed=.68;
+  controls.zoomSpeed=1.13;
+  const aim=controls.target;
+  let dirty=true,w=1,h=1,frame=0,previous=-1;
+  let selected:HubTarget|null=null,follow=false,heat=false,labels=false;
+  let group:string[] | null=null;
+  const selection=new T.Box3Helper(new T.Box3(),new T.Color(0x00d7ff));
+  selection.renderOrder=10;
+  scene.add(selection);
+  const path=new T.Line(new T.BufferGeometry(),new T.LineDashedMaterial({
+    color:0x0b73fb,dashSize:.32,gapSize:.12,depthTest:true,transparent:true,opacity:.79}));
+  path.visible=false;
+  path.renderOrder=11;
+  scene.add(path);
+
+  function view(view:HubView) {
+    const p=presets[view];
+    const distance=Math.max(p.height,p.width/camera.aspect)/(2*Math.tan(Math.PI/12));
+    aim.set(...p.centre);
+    camera.position.set(...p.direction).setLength(distance).add(aim);
+    camera.lookAt(aim);
+    ref.current.orbit.current=null;
+    dirty=true;
+  }
+  function save() {
+    dirty=true;
+    ref.current.orbit.current={eye:camera.position.toArray(),aim:aim.toArray()};
+  }
+  function zoom(scale:number) {
+    manual=true;
+    const dist=T.MathUtils.clamp(camera.position.distanceTo(aim)*scale,controls.minDistance,controls.maxDistance);
+    camera.position.sub(aim).setLength(dist).add(aim);
+    save();
+  }
+  function size() {
+    w=Math.max(canvas.clientWidth,2);h=Math.max(canvas.clientHeight,2);
+    camera.aspect=w/h;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5,1920/w));
+    renderer.setSize(w,h,false);
+    finish.size(canvas.width,canvas.height);
+    if(!ref.current.orbit.current && !follow) view(ref.current.view);
+    dirty=true;
+  }
+  const resize=new ResizeObserver(size);
+  resize.observe(canvas);
+  size();
+  const saved=ref.current.orbit.current;
+  let manual=!!saved;
+  if(saved) {
+    camera.position.fromArray(saved.eye); aim.fromArray(saved.aim);
+    camera.lookAt(aim);
+  }
+  controls.addEventListener('change',()=>{manual=true;save();});
+  const ray=new T.Raycaster(),pointer=new T.Vector2();
+  ray.layers.enable(1);
+  function hit(x:number,y:number) {
+    const rect=canvas.getBoundingClientRect();
+    pointer.set((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2);
+    ray.setFromCamera(pointer,camera);
+    const hits=ray.intersectObjects([...solids,...empty],false);
+    for(const result of hits) {
+      const mesh=result.object;
+      let visible=true;
+      for(let p:T.Object3D|null=mesh;p;p=p.parent) if(!p.visible) visible=false;
+      if(!visible && !empty.includes(mesh as T.Mesh)) continue;
+      const target=targets.get(mesh);
+      if(!target) return null;
+      if(target.view!=='rack'||target.position) return target;
+      const name=rackNames[RACK_ZONES.findIndex(r=>r.id===target.id)];
+      const loc=get(name+'_Zone').worldToLocal(result.point);
+      return {...target,position:nearestBay(name,loc.x,loc.y)};
+    }
+    return null;
+  }
+  let down:Point|undefined,lastHover=0;
+  const clear=()=>{tip.hidden=true;delete canvas.dataset.pick;};
+  canvas.addEventListener('pointerdown',e=>{
+    clear();
+    down=e.button===0 && e.isPrimary?[e.clientX,e.clientY,e.pointerId]:undefined;
+  },{signal});
+  canvas.addEventListener('pointerup',e=>{
+    if(down && down[2]===e.pointerId && Math.hypot(e.clientX-down[0],e.clientY-down[1])<5) {
+      ref.current.pick(hit(e.clientX,e.clientY));
+    }
+    down=undefined;
+  },{signal});
+  canvas.addEventListener('pointercancel',()=>{down=undefined;},{signal});
+  canvas.addEventListener('pointerleave',clear,{signal});
+  canvas.addEventListener('pointermove',e=>{
+    if(e.buttons || performance.now()-lastHover<68) return;
+    lastHover=performance.now();
+    const item=hit(e.clientX,e.clientY);
+    if(!item) {clear();return;}
+    tip.textContent=item.position||item.id.toUpperCase();
+    tip.hidden=false;
+    tip.style.transform='translate('+Math.min(w-107,e.offsetX+12)+'px,'+Math.max(5,e.offsetY-37)+'px)';
+    canvas.dataset.pick='';
+  },{signal});
+  canvas.addEventListener('keydown',e=>{
+    if (e.key==='+'||e.key==='='||e.key==='-') zoom(e.key==='-'?1.22:.82);
+    else if (e.key.startsWith('Arrow')) {
+      manual=true;
+      const s=new T.Spherical().setFromVector3(camera.position.clone().sub(aim));
+      s.theta+=e.key==='ArrowLeft'?-.11:e.key==='ArrowRight'?.11:0;
+      s.phi=T.MathUtils.clamp(s.phi+(e.key==='ArrowUp'?-.075:e.key==='ArrowDown'?.075:0),.075,1.49);
+      camera.position.setFromSpherical(s).add(aim);
+      save();
+    } else return;
+    e.preventDefault();
+  },{signal});
+  const world=new T.Vector3(),centrePt=new T.Vector3(),extent=new T.Vector3();
+  // Fit all three live positions, reserving the right edge for the comparison
+  // controls. Manual orbit/zoom takes precedence until the group changes.
+  const bounds=new T.Box3(),span=new T.Vector3();
+  function frameGroup(ids:string[],t:number) {
+    const inset=Math.min(290,w*.36);
+    if (!manual) {
+      bounds.makeEmpty();
+      for (const id of ids) bounds.expandByPoint(world.set(...centre({id,view:'box'},t)));
+      bounds.getCenter(aim);
+      aim.y+=.96;
+      bounds.getSize(span);
+      const vertical=span.y+span.z*.66+10.5;
+      const horizontal=span.x+span.z*.25+10;
+      const distance=Math.max(vertical,horizontal*h/(w-inset))/(2*Math.tan(Math.PI/12));
+      camera.position.set(.18,.78,1).setLength(distance).add(aim);
+    }
+    camera.setViewOffset(w,h,inset/2,0,w,h);
+  }
+  function updateTags(t:number) {
+    const occupied:[number,number][]=[];
+    for(const el of layer.children as HTMLCollectionOf<HTMLElement>) {
+      const {id,view}=el.dataset;
+      if(!view) {
+        // Anchor the selected number just above its physical outline. Keep the
+        // label away from the camera toolbar at high magnification.
+        world.copy(centrePt);
+        world.y+=extent.y*.5;
+        world.z-=extent.z*.26;
+        world.project(camera);
+        const x=(1+world.x)*w*.5, y=(1-world.y)*h*.5;
+        el.hidden=!selected || !labels || world.z>1 || x<45 || x>w-45 || y<78 || y>h-43;
+        if(!el.hidden) el.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px) translate(-50%,-100%)';
+        continue;
+      }
+      const target={id:id!,view:view as HubTarget['view']};
+      const v=centre(target,t);
+      world.set(...v);
+      world.y+=target.view==='rack'?3.72:target.view==='truck'?2.29:1.12;
+      world.project(camera);
+      const x=(world.x+1)*.5*w, originalY=(1-world.y)*.5*h;
+      let y=originalY;
+      const overlaps=()=>occupied.some(([a,b])=>Math.abs(a-x)<132 && Math.abs(b-y)<(group?31:48));
+      if(group) {
+        while(overlaps()) y-=33;
+        if(y<99) {
+          y=originalY;
+          while(overlaps()) y+=33;
+        }
+        el.style.setProperty('--stem',Math.max(5,originalY-y+14)+'px');
+      } else el.style.removeProperty('--stem');
+      const hidden=!labels || !!selected || x<48 || x>w-48 || y<88 || y>h-48 || world.z>1 || overlaps();
+      el.hidden=hidden;
+      if(!hidden) {
+        el.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px) translate(-50%,-100%)';
+        occupied.push([x,y]);
+      }
+    }
+  }
+  function draw() {
+    const hub=ref.current,t=hub.head.current;
+    const nextGroup=hub.comparing && !hub.selection ? hub.group : null;
+    const changed=!same(selected,hub.selection)||follow!==hub.following || (manual && !hub.orbit.current) || group!==nextGroup;
+    if(!dirty && !changed && previous===t && heat===hub.heat && labels===hub.labels) return;
+    previous=t;dirty=false;heat=hub.heat;labels=hub.labels;
+    selected=hub.selection;
+    group=nextGroup;
+    follow=hub.following && !!selected;
+    const poses=posesAt(t);
+    for(const [name,pose] of Object.entries(poses)) {
+      const part=get(name);
+      part.position.set(...pose.p);
+      if(pose.scale) part.scale.set(...pose.scale);
+      if(pose.yaw!==undefined) part.rotation.y=pose.yaw;
+      if(pose.roll!==undefined) part.rotation.z=pose.roll;
+    }
+    for(const beam of scans) beam.visible=false;
+    for(let i=0;i<intakeCount;i++) {
+      const {active}=intakeScan(i,t);
+      if(active!==-1) scans[active].visible=true;
+    }
+    const inside=selected && inTruck(selected,t);
+    const rig=selected?.view==='agv'?jobs[AGV_UNITS.findIndex(u=>u.id===selected?.id)]:undefined;
+    const approach=rig ?? (selected && jobFor(selected.id));
+    const dockLane=inside ? truckLane(inside) : approach && carrier(approach,t).x>4 ? approach.lane : -1;
+    const close=follow && dockLane>=0;
+    const openTrucks=group?.map(id=>inTruck({id,view:'box'},t));
+    for(let i=0;i<3;i++) {
+      const peel=inside===TRUCK_UNITS[i].id || !!openTrucks?.includes(TRUCK_UNITS[i].id);
+      get('Side'+(i+1)).visible=!peel;
+      get('Canvas'+(i+1)).visible=!peel;
+      // Cut away neighbouring gantries in a dock close-up. A second lane's
+      // uprights otherwise pass between the camera and the handoff point.
+      get('Track'+(i+1)).visible=!close;
+      for (const part of ['Crane','Trolley','Winch','Grip']) {
+        get(part+(i+1)).visible=!close || i===dockLane;
+      }
+      robots[i].material.color.set(carrier(jobs[i],t).carrying?0x00a3ff:0x04cca0);
+      for(let j=0;j<12;j++) {
+        const cell=heats[i*12+j],b=hub.snapshot.racks[i].bays[j];
+        cell.visible=heat;
+        if(heat) cell.material.color.set(b.outgoing?0xf49314:b.status==='occupied'?0x116afa:0x1dcba1);
+      }
+    }
+    if(changed) {
+      if(frame) manual=false;
+      if(!selected && !hub.orbit.current) view(hub.view);
+      const job=selected && (selected.view==='agv'?jobs[AGV_UNITS.findIndex(a=>a.id===selected?.id)]:jobFor(selected.id));
+      path.visible=!!job;
+      if(job) {
+        const points=[];
+        for(let s=job.pick;s<=job.loaded;s+=.25) {
+          const [x,,z]=cargoPoint(job.box,s);
+          points.push(new T.Vector3(x,.044,z));
+        }
+        path.geometry.dispose();
+        path.geometry=new T.BufferGeometry().setFromPoints(points);
+        path.computeLineDistances();
+      }
+    }
+    selection.visible=!!selected;
+    if(camera.view?.enabled) camera.clearViewOffset();
+    if(group) frameGroup(group,t);
+    if(selected) {
+      const rack=selected.view==='rack', truck=selected.view==='truck';
+      const wide=(rack||truck)&&!selected.position;
+      centrePt.set(...centre(selected,t));
+      if(!wide) centrePt.y+=rack?.8:selected.view==='agv'?.15:.44;
+      if(rack) extent.set(wide?8.85:2.02,wide?5.5:1.58,1.86);
+      else if(truck && wide) extent.set(11.68,3.78,3.38);
+      else if(selected.view==='agv') extent.set(2.23,1.4,1.86);
+      else extent.set(1.26,.976,.909);
+      selection.box.setFromCenterAndSize(centrePt,extent);
+      if(follow) {
+        if(!manual) {
+          // Ease from the aisle front to a high oblique cutaway before lowering
+          // the load. Absolute-time interpolation also handles backwards seeks.
+          const lift=jobFor(selected.id);
+          const nearBay=T.MathUtils.smoothstep(-centrePt.z,5.95,8.5);
+          const bed=inside ? lift ? T.MathUtils.smoothstep(t,lift.handoff+2,lift.loaded):1 : 0;
+          const lifting=lift ? T.MathUtils.smoothstep(t,lift.dock-4,lift.handoff-1)
+            * (1-T.MathUtils.smoothstep(t,lift.loaded+1,lift.loaded+5)) : 0;
+          camera.position.set(.47-.39*nearBay-.26*bed-1.39*lifting,.55-.42*nearBay+bed*(1.36-.34*lifting),1)
+            .setLength(wide?(truck?30:20):9.8-3.03*nearBay);
+        } else camera.position.sub(aim);
+        aim.copy(centrePt);
+        camera.position.add(aim);
+        camera.setViewOffset(w,h,Math.min(146,w*.17),0,w,h);
+        if(manual) save();
+      }
+    }
+    const dist=camera.position.distanceTo(aim);
+    camera.lookAt(aim);
+    camera.updateProjectionMatrix();
+    get('Facade').visible=camera.position.z>-10.44;
+    get('WestWall').visible=camera.position.x>-22.58;
+    fog.near=dist+3;fog.far=dist+49;
+    const half=dist>33?32:Math.max(9,dist*.82);
+    const sh=sun.shadow.camera;
+    sh.left=sh.bottom=-half;sh.right=sh.top=half;
+    sh.updateProjectionMatrix();
+    sun.target.position.set(Math.round(aim.x*8)/8,0,Math.round(aim.z*8)/8);
+    sun.position.copy(sun.target.position).add(world.set(-19,31,14));
+    if(floor) floor.visible=dist<23;
+    batches.update();
+    finish.render(scene,dist,true);
+    updateTags(t);
+    dirty=false;
+  }
+
+  function tick() {draw();frame=requestAnimationFrame(tick);}
+  signal.addEventListener('abort',()=>{
+    cancelAnimationFrame(frame);
+    resize.disconnect(); controls.dispose(); batches.dispose();
+    release(root);
+    selection.dispose(); path.geometry.dispose(); path.material.dispose();
+    floor?.geometry.dispose();floor?.dispose(); finish.dispose();env.dispose();
+    sun.shadow.dispose();renderer.dispose();
+    if(!canvas.isConnected)renderer.forceContextLoss();
+  },{once:true});
+  tick();
+  return {view,zoom};
+}

@@ -3,7 +3,7 @@ import { archive } from '../data/journey';
 import { IssueLink, IssueProgress } from './IssueCenter';
 import { useState } from 'react';
 import { useSlideTransition } from '../hooks/useSlideTransition';
-import { ArrowLeft, Boxes, Thermometer, Droplets } from 'lucide-react';
+import { ArrowLeft, Boxes, Thermometer, Droplets, MapPin } from 'lucide-react';
 import { isCarried, RACK_BAY_RECTS } from '../data/mockData';
 import { RackBay, RackZone, RackFilter } from '../types';
 
@@ -13,6 +13,7 @@ function matches(bay: RackBay, filter: RackFilter) {
 }
 
 interface RackDetailViewProps {
+  onLocate?: () => void;
   racks: RackZone[];
   selectedRackId: string;
   onSelectRack: (rackId: string) => void;
@@ -29,7 +30,7 @@ export function RackDetailView({
   racks,
   selectedRackId,
   onSelectRack,
-  onBack, backTitle, onOpenBox, filter, selectedBayCode, onFilter, onSelectBay,
+  onBack, backTitle, onOpenBox, filter, selectedBayCode, onFilter, onSelectBay, onLocate,
 }: RackDetailViewProps) {
   const [preview, setHovered] = useState<{ bay: RackBay; x: number; y: number } | null>(null);
   const [transition, setTransition] = useSlideTransition<RackZone>();
@@ -53,7 +54,8 @@ export function RackDetailView({
   const occupiedCount = rack.bays.filter((b) => b.status === 'occupied').length;
   const emptyCount = rack.bays.filter((b) => b.status === 'empty').length;
   const emptyPalletCount = rack.bays.filter((b) => b.status === 'empty-pallet').length;
-  const totalWeight = rack.bays.reduce((kg, b) => kg + (isCarried(b.boxId) ? 0 : b.weightKg ?? 0), 0);
+  const outgoing = (b:RackBay) => onLocate ? b.outgoing : isCarried(b.boxId);
+  const totalWeight = rack.bays.reduce((kg, b) => kg + (outgoing(b) ? 0 : b.weightKg ?? 0), 0);
   const utilization = Math.round((occupiedCount / rack.bays.length) * 100);
 
   const renderRackFrame = (zone: RackZone, interactive: boolean) => {
@@ -105,6 +107,7 @@ export function RackDetailView({
                 if (bay.status === 'occupied' && bay.boxId) onOpenBox(bay.boxId);
               }}
             >
+              {(bay.released || outgoing(bay)) && <span className="vacated-bay">{outgoing(bay)?'出库中':''}</span>}
               {bay.boxId === shipmentId && <img className="replay-pallet" alt={archive.code} src={archive.image} />}
               <span className="bay-code-tag">{bay.bayCode}</span>
               {bay.status === 'empty' && <span className="bay-badge empty">空库位</span>}
@@ -122,7 +125,7 @@ export function RackDetailView({
                 style={{ height: 19, fontSize: 10, padding: '0 6px' }}
               >
                 {hovered.bay.status === 'occupied'
-                  ? isCarried(hovered.bay.boxId) ? '出库中' : '在库'
+                  ? outgoing(hovered.bay) ? '出库中' : '在库'
                   : hovered.bay.status === 'empty-pallet'
                     ? '空托盘'
                     : '空库位'}
@@ -169,6 +172,7 @@ export function RackDetailView({
           </div>
         </div>
 
+        {onLocate && <button className="btn-ghost hub-locate" onClick={onLocate}><MapPin size={14}/>三维定位</button>}
         <div className="switcher-pills">
           {racks.map((r) => (
             <button

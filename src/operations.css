@@ -66,25 +66,7 @@ button:focus-visible { outline: 3px solid #3773ef; outline-offset: 2px; }
 .type-box { background: #fff2df; color: #a54f0b; }
 
 /* Scene mode */
-.marker-rack { left: 55.5%; top: 13.5%; }
-.marker-truck { left: 73.5%; top: 21%; }
-.marker-box { left: 39.5%; top: 38.5%; }
-.marker-agv { left: 33%; top: min(61.2%, calc(100% - 208px)); }
-.focus-mode .marker-rack { left: 25%; top: 17%; }
-.focus-mode .marker-truck { left: 70%; top: 32%; }
-.focus-mode .marker-box { left: 41%; top: 46%; }
-.focus-mode .marker-agv { left: 23%; top: 66%; }
-.focus-mode .video-feather { opacity: .48; }
-.focus-mode .hero-desc, .focus-mode .hero-kicker { display: none; }
-.focus-mode .hero-heading, .focus-mode .ctrl-chip { background: #fffffff2; box-shadow: var(--shadow-badge); }
-.focus-mode .hero-heading { justify-self: start; padding: 9px 16px; border-radius: 12px; }
-.focus-mode .hero-title { font-size: 16px; }
-.focus-mode .ctrl-chip { height: 38px; padding-inline: 16px; }
-.focus-mode .scene-badge { padding: 9px 13px; background: #ffffffed; }
-.focus-mode .scene-badge-title { font-size: 14px; }
-.focus-mode .scene-badge[aria-pressed=true] { border-color: #215ae2; box-shadow: 0 0 0 3px #2d69ef40, var(--shadow-badge); }
-.focus-mode .scene-badge[aria-pressed=true] .scene-badge-arrow { background: var(--blue-600); color: white; }
-.focus-dock, .focus-inspector, .focus-totals, .focus-totals button, .focus-hint {
+.focus-dock, .focus-totals, .focus-totals button, .focus-hint {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -100,9 +82,6 @@ button:focus-visible { outline: 3px solid #3773ef; outline-offset: 2px; }
   box-shadow: 0 10px 36px #0b265026;
   animation: staggerUp .3s var(--ease-smooth);
 }
-.focus-object { margin-right: 4px; }
-.focus-object strong { font-size: 14px; }
-.focus-object span { display: block; margin-top: 3px; font-size: 12px; color: var(--text-secondary); }
 .focus-hint { color: #3d506c; padding-left: 6px; }
 .focus-totals { padding-left: 14px; border-left: 1px solid #cedded; margin-left: 4px; gap: 6px; }
 .focus-totals button {
@@ -243,9 +222,6 @@ button:focus-visible { outline: 3px solid #3773ef; outline-offset: 2px; }
   .top-nav { padding-inline: 16px; }
   .brand-group { gap: 7px; }
   .nav-tab { padding-inline: 10px; }
-  .focus-inspector { gap: 8px; }
-  .focus-object strong { font-size: 13px; }
-  .focus-object span { font-size: 11px; }
   .focus-totals { padding-left: 7px; }
 }
 @media (max-width: 950px) {
@@ -260,5 +236,4 @@ button:focus-visible { outline: 3px solid #3773ef; outline-offset: 2px; }
   .search-groups { gap: 5px; }
   .search-groups .filter-chip { padding-inline: 9px; }
   .brand-text { display: none; }
-  .focus-inspector { flex-wrap: wrap; }
 }

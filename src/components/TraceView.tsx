@@ -3,7 +3,9 @@ import {
   ArrowLeft, ArrowUpRight, Bot, Boxes, Check, ChevronRight,
   ClipboardList, Clock3, MapPin, Package, Play, Route, Search, Truck, UserRound, X,
 } from 'lucide-react';
-import { AGV_UNITS, BOX_CATALOG, RACK_ZONES, TRUCK_INTERIOR_RECT, TRUCK_UNITS } from '../data/mockData';
+import { TRUCK_INTERIOR_RECT } from '../data/mockData';
+import type { Snapshot } from '../hub/snapshot';
+import { jobFor } from '../hub/plan';
 import { cargoPhase, stageNames, stepState, traceFilters, type TraceState } from '../data/journey';
 import { search } from '../data/search';
 import type { Destination } from '../data/operations';
@@ -12,6 +14,9 @@ import { IssueContext, IssueLink } from './IssueCenter';
 import './trace.css';
 
 interface Props {
+  snapshot: Snapshot;
+  onLocate: () => void;
+  dateStr: string;
   boxId: string;
   state: TraceState;
   onStart: () => void;
@@ -22,25 +27,25 @@ interface Props {
   onBack: () => void;
 }
 
-function ShipmentList({ boxId, state, onUpdate }: Pick<Props, 'boxId' | 'state' | 'onUpdate'>) {
+function ShipmentList({ snapshot, boxId, state, onUpdate }: Pick<Props, 'snapshot' | 'boxId' | 'state' | 'onUpdate'>) {
   const { query, phase } = state;
   const container = useRef<HTMLDivElement>(null);
   const matches = useMemo(() => {
-    const ids = new Set(search(query, 'box').map(result => result.target.id));
-    return BOX_CATALOG.filter(box => ids.has(box.id) && (phase === '全部' || cargoPhase(box) === phase));
-  }, [query, phase]);
+    const ids = query.trim() ? new Set(search(query, 'box', snapshot).map(result => result.target.id)) : null;
+    return snapshot.boxes.filter(box => (!ids || ids.has(box.id)) && (phase === '全部' || cargoPhase(box) === phase));
+  }, [query, phase, snapshot]);
   useLayoutEffect(() => {
     const el = container.current!;
     const selected = el.querySelector('[aria-pressed="true"]');
     if (selected) selected.scrollIntoView({ block: 'nearest' });
     else el.scrollTop = 0;
-  }, [boxId, matches]);
+  }, [boxId, query, phase]);
 
   return (
     <aside className="glass-card trace-list-card">
       <div className="trace-list-title">
         <h2><Package size={16} />货物清单</h2>
-        <span className="tabular">{matches.length} / {BOX_CATALOG.length}</span>
+        <span className="tabular">{matches.length} / {snapshot.boxes.length}</span>
       </div>
       <label className="trace-query">
         <Search size={15} />
@@ -81,8 +86,8 @@ const stageImages: Record<StageId, string> = {
   load: '/assets/cutouts/truck-cutaway.png', dispatch: '/assets/cutouts/truck-side.png',
 };
 
-function LoadingDiagram({ box }: { box: CargoBox }) {
-  const truck = TRUCK_UNITS.find(item => item.id === box.truckId);
+function LoadingDiagram({ box, snapshot }: { box: CargoBox; snapshot:Snapshot }) {
+  const truck = snapshot.trucks.find(item => item.id === box.truckId);
   const { left, top, width, height } = TRUCK_INTERIOR_RECT;
   return (
     <span className="mini-truck" aria-hidden="true">
@@ -95,7 +100,8 @@ function LoadingDiagram({ box }: { box: CargoBox }) {
   );
 }
 
-function StageStrip({ steps, selected, onSelect, parcel, rackImage, box }: {
+function StageStrip({ snapshot, steps, selected, onSelect, parcel, rackImage, box }: {
+  snapshot: Snapshot;
   box: CargoBox;
   steps: FlowStep[]; selected: number; onSelect: (index: number) => void;
   parcel: string; rackImage?: string;
@@ -113,7 +119,7 @@ function StageStrip({ steps, selected, onSelect, parcel, rackImage, box }: {
             aria-label={stageNames[step.id] + '，' + status + '，' + time}
             className={'trace-stage ' + step.id + (reached ? ' reached' : '') + (current ? ' current' : '')}>
             <span className="stage-image">
-              {step.id === 'load' ? <LoadingDiagram box={box} /> :
+              {step.id === 'load' ? <LoadingDiagram snapshot={snapshot} box={box} /> :
                 <img src={image} alt="" draggable={false} />}
             </span>
             <span className="stage-track">
@@ -128,14 +134,16 @@ function StageStrip({ steps, selected, onSelect, parcel, rackImage, box }: {
   );
 }
 
-function LinkedObjects({ box, onGo }: { box: CargoBox; onGo: Props['onGo'] }) {
-  const unit = AGV_UNITS.find(item => item.linkedBoxId === box.id);
-  const truck = TRUCK_UNITS.find(item => item.id === box.truckId);
-  const rack = RACK_ZONES.find(item => item.id === box.rackId);
+function LinkedObjects({ box, onGo, snapshot }: { snapshot: Snapshot; box: CargoBox; onGo: Props['onGo'] }) {
+  const unit = snapshot.units.find(item => item.linkedBoxId === box.id);
+  const truck = snapshot.trucks.find(item => item.id === box.truckId);
+  const source = jobFor(box.id)?.box ?? box;
+  const rack = snapshot.racks.find(item => item.id === source.rackId);
+  const leftBay = !box.bayCode || rack?.bays.find(bay => bay.bayCode === box.bayCode)?.outgoing;
   return (
     <div className="trace-links">
-      {rack && <button type="button" onClick={() => onGo({ view: 'rack', id: rack.id, position: box.bayCode })}>
-        <Boxes size={14} />{unit ? '来源' : '库位'} {box.bayCode}<ArrowUpRight size={12} />
+      {rack && <button type="button" onClick={() => onGo({ view: 'rack', id: rack.id, position: source.bayCode })}>
+        <Boxes size={14} />{leftBay ? '来源' : '库位'} {source.bayCode}<ArrowUpRight size={12} />
       </button>}
       {unit && <button type="button" onClick={() => onGo({ view: 'agv', id: unit.id })}>
         <Bot size={14} />{unit.code}<ArrowUpRight size={12} />
@@ -147,15 +155,15 @@ function LinkedObjects({ box, onGo }: { box: CargoBox; onGo: Props['onGo'] }) {
   );
 }
 
-export function TraceView({ boxId, state, onStart, events, onUpdate, onGo, backTitle, onBack }: Props) {
+export function TraceView({ snapshot, onLocate, dateStr, boxId, state, onStart, events, onUpdate, onGo, backTitle, onBack }: Props) {
   const { items, open } = useContext(IssueContext);
-  const box = BOX_CATALOG.find(item => item.id === boxId) ?? BOX_CATALOG[0];
+  const box = snapshot.boxes.find(item => item.id === boxId) ?? snapshot.boxes[0];
   const steps = box.flow;
   const latest = steps.findIndex(step => step.current);
   const index = !state.stage ? latest : steps.findIndex(step => step.id === state.stage);
   const step = steps[index];
   const finished = steps.filter(s => s.done).length;
-  const rackImage = RACK_ZONES.find(r => r.id === box.rackId)?.image;
+  const rackImage = snapshot.racks.find(r => r.id === (jobFor(box.id)?.box ?? box).rackId)?.image;
   const related = items.filter(issue => issue.targets.some(target => target.id === box.id));
   const changes = events.filter(event => related.some(issue => issue.id === event.issueId));
   const pending = !step.done && !step.current;
@@ -167,14 +175,17 @@ export function TraceView({ boxId, state, onStart, events, onUpdate, onGo, backT
         <div className="detail-title-group">
           <button className="back-btn" type="button" onClick={onBack} title={backTitle}><ArrowLeft size={16} /></button>
           <h1 className="detail-title">物流全链路追踪</h1>
-          <span className="trace-date">12 月 21 日 · 演示数据</span>
+          <span className="trace-date">{dateStr} · 演示数据</span>
         </div>
-        <button type="button" className="btn-primary trace-play" onClick={onStart}>
-          <Play size={14} fill="currentColor" /><span aria-hidden="true">3D</span> 回放已发运样例
-        </button>
+        <div className="journey-actions">
+          <button type="button" className="btn-primary" onClick={onLocate}><MapPin size={14}/>三维追踪 {box.code}</button>
+          <button type="button" className="btn-ghost trace-play" onClick={onStart}>
+          <Play size={14} fill="currentColor" />回放已发运样例
+          </button>
+        </div>
       </header>
       <div className="trace-layout">
-        <ShipmentList boxId={box.id} state={state} onUpdate={onUpdate} />
+        <ShipmentList snapshot={snapshot} boxId={box.id} state={state} onUpdate={onUpdate} />
         <div className="trace-main">
           <section className="glass-card journey-card">
             <div className="journey-meta">
@@ -191,7 +202,7 @@ export function TraceView({ boxId, state, onStart, events, onUpdate, onGo, backT
 
               </div>
             </div>
-            <StageStrip box={box} steps={steps} selected={index} onSelect={select} parcel={box.image} rackImage={rackImage} />
+            <StageStrip snapshot={snapshot} box={box} steps={steps} selected={index} onSelect={select} parcel={box.image} rackImage={rackImage} />
             <div className="stage-legend">
               <span className="trace-progress">已完成 <strong>{finished} / {steps.length}</strong> 个环节</span>
               <div><span>已完成</span><span>进行中</span><span>未完成</span></div>
@@ -215,7 +226,7 @@ export function TraceView({ boxId, state, onStart, events, onUpdate, onGo, backT
                 <div><span><MapPin size={13} />{step.id === 'dispatch' ? '目的地' : '作业位置'}</span><b>{step.place}</b></div>
                 <div><span><UserRound size={13} />执行人 / 设备</span><b>{step.operator}</b></div>
               </div>
-              <LinkedObjects box={box} onGo={onGo} />
+              <LinkedObjects snapshot={snapshot} box={box} onGo={onGo} />
             </section>
             <section className="glass-card trace-log">
               <div className="trace-panel-head">

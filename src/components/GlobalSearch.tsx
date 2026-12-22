@@ -1,4 +1,5 @@
 import type { Projection } from '../replay/projection';
+import type { Snapshot } from '../hub/snapshot';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { ArrowUpRight, Boxes, Bot, Grid2X2, Package, Search, SearchX, Truck, X } from 'lucide-react';
 import { groups, search, type Group, type SearchState } from '../data/search';
@@ -6,7 +7,7 @@ import type { Destination } from '../data/operations';
 import { Modal } from './Modal';
 
 interface Props {
-  projection?: Projection;
+  projection?: Projection | Snapshot;
   state: SearchState;
   onChange: (next: SearchState) => void;
   onGo: (target: Destination) => void;

@@ -1,5 +1,10 @@
 {
+  "scenes": {
+    "hub": "/assets/replay/hub.glb",
+    "archive": "/assets/replay/warehouse.glb"
+  },
   "video": {
+    "archived": true,
     "src": "/assets/video/scene-loop.mp4",
     "original": "视频/物流中心动态视频_10秒_1080p.mp4"
   },

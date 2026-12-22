@@ -75,9 +75,9 @@ export function TopNav({
           aria-label={'异常中心，' + issueCount + ' 项待跟进'} onClick={onIssues}>
           <Bell size={15} /><span>异常</span><b>{issueCount}</b>
         </button>
-        <span className="demo-pill" title="当前指标与作业动态为模拟演示数据">
+        <span className="demo-pill" title="时间与数据按模拟作业进度同步">
           <span className={`demo-dot ${paused ? 'paused' : ''}`} />
-          <span className="demo-prefix">DEMO · </span>{replay ? '历史回放' : '演示数据'}
+          <span className="demo-prefix">DEMO · </span>{replay ? '历史回放' : '全仓仿真'}
         </span>
         <span className="clock-text tabular">
           {dateStr} {timeStr}
@@ -86,7 +86,7 @@ export function TopNav({
           type="button"
           className={`icon-btn ${paused ? 'paused' : ''}`}
           onClick={onTogglePause}
-          title={replay ? (paused ? '恢复回放' : '暂停回放') : paused ? '恢复实时视频与演示数据' : '暂停实时视频与演示数据'}
+          title={replay ? (paused ? '恢复回放' : '暂停回放') : paused ? '恢复全仓仿真' : '暂停全仓仿真'}
           aria-label={paused ? '恢复播放' : '暂停'}
         >
           {paused ? <Play size={14} fill="currentColor" /> : <Pause size={14} fill="currentColor" />}

@@ -321,139 +321,6 @@ button {
   overflow: hidden;
 }
 
-.video-bg-wrap {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(160deg, #eff4fc 0%, #e7effb 50%, #eef3fb 100%);
-  overflow: hidden;
-}
-
-/* Video scaled gently and softly feathered into glacier-white background */
-.video-stage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transform: scale(1.0);
-  transition: transform 0.65s var(--ease-smooth);
-}
-
-.video-stage.focused {
-  transform: scale(1.035);
-}
-
-.hero-video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center center;
-  display: block;
-}
-
-.video-feather {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 1;
-  background:
-    linear-gradient(90deg, rgba(238, 243, 251, 0.86) 0%, rgba(238, 243, 251, 0.34) 17%, rgba(238, 243, 251, 0) 32%),
-    linear-gradient(270deg, rgba(238, 243, 251, 0.48) 0%, rgba(238, 243, 251, 0) 11%),
-    linear-gradient(180deg, rgba(242, 246, 253, 0.68) 0%, rgba(242, 246, 253, 0.14) 12%, rgba(238, 243, 251, 0) 24%),
-    linear-gradient(0deg, rgba(236, 242, 251, 0.9) 0%, rgba(236, 242, 251, 0.48) 18%, rgba(236, 242, 251, 0) 32%);
-}
-
-/* Video aspect container for precise scene marker anchoring */
-.hotspot-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  pointer-events: none;
-}
-
-.scene-badge {
-  position: absolute;
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px 6px 11px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  border: 1px solid rgba(255, 255, 255, 0.96);
-  box-shadow: var(--shadow-badge);
-  transition: transform 0.25s var(--spring), box-shadow 0.22s ease, border-color 0.22s ease;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.scene-badge:hover {
-  transform: translateY(-2px) scale(1.03);
-  border-color: rgba(37, 99, 235, 0.45);
-  box-shadow: var(--shadow-hover);
-  background: rgba(255, 255, 255, 0.94);
-}
-
-.scene-badge-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.scene-badge-dot.rack { background: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16); }
-.scene-badge-dot.truck { background: #0284c7; box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.16); }
-.scene-badge-dot.box { background: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.16); }
-.scene-badge-dot.agv { background: #059669; box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16); }
-
-.scene-badge-meta {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
-}
-
-.scene-badge-kicker {
-  font-size: 9.5px;
-  font-weight: 700;
-  color: var(--text-muted);
-  letter-spacing: 0.05em;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.scene-badge-state {
-  color: var(--emerald-600);
-  font-weight: 700;
-}
-
-.scene-badge-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.scene-badge-arrow {
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
-  background: var(--blue-50);
-  color: var(--blue-600);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: 2px;
-}
-
-.scene-badge:hover .scene-badge-arrow {
-  background: var(--blue-600);
-  color: #fff;
-}
-
 /* Home Overlay Layout */
 .home-overlay {
   position: relative;
@@ -683,35 +550,6 @@ button {
   gap: 14px;
   align-items: stretch;
   position: relative;
-}
-
-.scene-legend {
-  position: absolute;
-  right: 0;
-  top: -36px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 5px 12px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  font-size: 11px;
-  color: var(--text-secondary);
-  box-shadow: 0 4px 14px rgba(15, 38, 84, 0.06);
-}
-
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  transition: color 0.18s ease;
-}
-
-.legend-item:hover {
-  color: var(--blue-600);
 }
 
 .online-card {
@@ -1998,7 +1836,7 @@ button {
 @media (max-height: 719px) {
   :root { --topbar-h: 54px; }
   .home-overlay { padding-block: 12px; row-gap: 8px; }
-  .hero-desc, .hero-kicker, .scene-legend { display: none; }
+  .hero-desc, .hero-kicker { display: none; }
   .hero-title { font-size: 19px; }
   .left-rail { gap: 8px; }
   .kpi-hero-card, .metric-list-card { padding: 10px 15px; }

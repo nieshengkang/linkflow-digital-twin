@@ -1,0 +1,55 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { duration, initialTime, jobs } from './plan';
+import { snapshotAt } from './snapshot';
+import type { Destination } from '../data/operations';
+
+export type HubView = 'all' | 'storage' | 'intake' | 'shipping';
+export type HubTarget = Destination | {view:'intake'; id:string; position?:undefined};
+export type CameraState = {eye:[number,number,number]; aim:[number,number,number]};
+
+export function useHub(blocked:boolean) {
+  const [day]=useState(()=>new Date().setHours(0,0,0,0));
+  const head=useRef(initialTime);
+  const [time,setTime]=useState(initialTime);
+  const [speed,setSpeed]=useState(1);
+  const [paused,setPaused]=useState(false);
+  const [selection,select]=useState<HubTarget | null>(null);
+  const [following,follow]=useState(false);
+  const [view,setView]=useState<HubView>('all');
+  const orbit=useRef<CameraState | null>(null);
+  const [labels,setLabels]=useState(true);
+  const [comparing,setComparing]=useState(false);
+  const [group,setGroup]=useState(() => jobs.map(job => job.id));
+  const [heat,setHeat]=useState(false);
+  const snapshot=useMemo(()=>snapshotAt(time,day),[time,day]);
+  const stopped=paused || blocked;
+  useEffect(()=>{
+    if (stopped) {setTime(head.current); return;}
+    let last=performance.now(),id=0;
+    const tick=(now:number)=>{
+      const was=head.current;
+      const next=(was+Math.max(0,Math.min(now-last,180))*.001*speed)%duration;
+      last=now;
+      head.current=next;
+      if (Math.floor(was*5)!==Math.floor(next*5)) setTime(next);
+      id=requestAnimationFrame(tick);
+    };
+    id=requestAnimationFrame(tick);
+    return ()=>cancelAnimationFrame(id);
+  },[speed,stopped]);
+
+  function seek(next:number) {
+    head.current=Math.min(duration,Math.max(0,next));
+    setTime(head.current);
+    setPaused(true);
+  }
+  function pick(target:HubTarget|null,track=false) {
+    select(target);
+    follow(!!target && track);
+    if (track) orbit.current=null;
+  }
+  return {snapshot,time,head,speed,setSpeed,stopped,paused,seek,toggle:()=>setPaused(p=>!p),
+    selection,pick,following,follow,view,setView,orbit,labels,setLabels,heat,setHeat,
+    comparing,setComparing,group,setGroup};
+}
+export type Hub=ReturnType<typeof useHub>;

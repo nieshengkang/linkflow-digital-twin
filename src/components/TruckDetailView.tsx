@@ -16,6 +16,7 @@ import { TRUCK_INTERIOR_RECT } from '../data/mockData';
 import { TruckSlot, TruckUnit } from '../types';
 
 interface TruckDetailViewProps {
+  onLocate?: () => void;
   trucks: TruckUnit[];
   selectedTruckId: string;
   onSelectTruck: (truckId: string) => void;
@@ -36,7 +37,7 @@ export function TruckDetailView({
   selectedTruckId,
   onSelectTruck,
   onBack, backTitle, selectedSlotId, onSelectSlot, checkedTasks, onCheck,
-  showCutaway, onToggleCutaway, onOpenBox, onTrace,
+  showCutaway, onToggleCutaway, onOpenBox, onTrace, onLocate,
 }: TruckDetailViewProps) {
   const [transition, setTransition] = useSlideTransition<TruckUnit>();
 
@@ -135,6 +136,7 @@ export function TruckDetailView({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {onLocate && <button className="btn-ghost hub-locate" onClick={onLocate}><MapPin size={14}/>三维定位</button>}
           <div className="switcher-pills">
             {trucks.map((t) => (
               <button

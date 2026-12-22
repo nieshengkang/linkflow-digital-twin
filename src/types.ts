@@ -86,6 +86,8 @@ export interface TruckUnit {
 }
 
 export interface RackBay {
+  outgoing?: boolean;
+  released?: boolean;
   id: string;
   bayCode: string;
   row: number;

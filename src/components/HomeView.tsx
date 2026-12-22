@@ -1,7 +1,13 @@
-import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useContext } from 'react';
+import { HubStage } from '../hub/HubStage';
+import type { Hub } from '../hub/useHub';
+import type { Playback } from '../replay/usePlayback';
+import { Warehouse } from '../replay/PlaybackView';
 import type { Destination } from '../data/operations';
 import { IssueContext } from './IssueCenter';
-import { FocusDock, markersFor, type FocusMode } from './FocusDock';
+import { FocusDock } from './FocusDock';
+import { jobs } from '../hub/plan';
+import { cargoPhase } from '../data/journey';
 import {
   Activity,
   Bell, ClipboardList,
@@ -19,11 +25,12 @@ import type { Projection } from '../replay/projection';
 
 interface HomeViewProps {
   projection?: Projection;
-  focus?: FocusMode;
-  onFocus: (next?: FocusMode) => void;
+  focus?: boolean;
+  origin?: {onBack:()=>void; backTitle:string};
+  onFocus: (next: boolean) => void;
   onGo: (target: Destination) => void;
-  agvBattery: number;
-  playhead: RefObject<number>;
+  hub: Hub;
+  player: Playback;
   paused: boolean;
   todayThroughput: number;
   onTimeRate: number;
@@ -39,15 +46,13 @@ interface HomeViewProps {
   pastEightTotal: number;
   events: ActivityEvent[];
   sparkline: number[];
-  onOpenRack: (rackId?: string) => void;
   onOpenTruck: (truckId?: string) => void;
-  onOpenBox: (boxId?: string) => void;
   onOpenAgv: () => void;
   onNavigate: (view: ViewId, id?: string) => void;
 }
 
 export function HomeView({
-  focus, onFocus, onGo, agvBattery, playhead, projection,
+  focus, origin, onFocus, onGo, hub, player, projection,
   paused,
   todayThroughput,
   onTimeRate,
@@ -59,14 +64,10 @@ export function HomeView({
   pastEightTotal,
   events,
   sparkline,
-  onOpenRack,
   onOpenTruck,
-  onOpenBox,
   onOpenAgv,
   onNavigate,
 }: HomeViewProps) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const markers = markersFor(projection);
   const focused = !!focus;
   const { items, open: openIssues } = useContext(IssueContext);
   const activeIssues = items.filter(item => item.stage !== 'closed');
@@ -74,22 +75,6 @@ export function HomeView({
   const working = activeIssues.filter(item => item.stage === 'working').length;
   const issueLabel = !activeIssues.length ? '异常已清零'
     : (urgent ? '紧急异常 ' + urgent : '待跟进异常 ' + activeIssues.length) + (working ? ' · 处理中 ' + working : '');
-
-  useLayoutEffect(() => {
-    const video = videoRef.current!;
-    if (playhead.current) video.currentTime = playhead.current;
-    return () => { playhead.current = video.currentTime; };
-  }, [playhead]);
-
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    if (paused) {
-      el.pause();
-    } else {
-      el.play().catch(() => {});
-    }
-  }, [paused]);
 
   const maxBar = Math.max(
     260,
@@ -111,55 +96,25 @@ export function HomeView({
 
   return (
     <section className={`home-view view-enter${focused ? ' focus-mode' : ''}`} aria-label="运营总览">
-      {/* Background Video Stage (edge-feathered seamlessly into UI) */}
-      <div className="video-bg-wrap">
-        <div className={`video-stage ${focused ? 'focused' : ''}`}>
-          <video
-            ref={videoRef}
-            className="hero-video"
-            src="/assets/video/scene-loop.mp4"
-            poster="/assets/scene/scene-poster.jpg"
-            autoPlay={!paused}
-            muted
-            loop
-            playsInline
-          />
-          <div className="video-feather" />
+      <div className={'home-overlay'+(projection?' archive-home':' live-home')}>
+        {projection ? <Warehouse player={player} snapshot={projection} onGo={onGo} onExpand={()=>{
+          player.setExpanded(true);
+          onNavigate('trace',projection.box.id);
+        }}/> :
+          <HubStage hub={hub} onGo={onGo} onTrace={id=>onNavigate('trace',id)}/>}
 
-          <div className="hotspot-layer">
-            {markers.map((marker, i) => (
-              <button type="button" key={marker.id}
-                className={'scene-badge stagger-in marker-' + marker.view}
-                style={{ ['--delay' as string]: 180 + i * 65 + 'ms' }}
-                aria-pressed={focused ? focus === marker.view : undefined}
-                onClick={() => focused ? onFocus(focus === marker.view ? 'overview' : marker.view) : onGo(marker)}>
-                <span className={'scene-badge-dot ' + marker.view} />
-                <span className="scene-badge-meta">
-                  <span className="scene-badge-kicker">
-                    {marker.label} <span className="scene-badge-state">{marker.status}</span>
-                  </span>
-                  <span className="scene-badge-title">{marker.title}</span>
-                </span>
-                <span className="scene-badge-arrow"><ArrowUpRight size={13} /></span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Foreground Frosted Glass Dashboard Overlay */}
-      <div className="home-overlay">
         <div className="hero-heading stagger-in" style={{ ['--delay' as string]: '60ms' }}>
-          <div className="hero-kicker">OPERATIONS CENTER / 01</div>
-          <h1 className="hero-title">{focused ? '中心仓 · 场景聚焦' : '中心仓 · 今日作业'}</h1>
-          <p className="hero-desc">{activeTrucks} 辆车在场 · {totalBays - occupiedBays} 个库位待补货 · {pendingTasks} 项装车待办</p>
+          <div className="hero-kicker">LINKFLOW   /   DC 01</div>
+          <h1 className="hero-title">{focused ? '中心仓 · 场景聚焦' : '中心仓 · 作业总览'}</h1>
+          <p className="hero-desc">{activeTrucks} 辆车在场 · {totalBays - occupiedBays} 个未分配库位 · {pendingTasks} 项装车待办</p>
         </div>
 
-        <div className="home-top-right stagger-in" style={{ ['--delay' as string]: '100ms' }}>
+        {!projection && <div className="home-top-right stagger-in" style={{ ['--delay' as string]: '100ms' }}>
+          {origin && <button type="button" className="ctrl-chip" onClick={origin.onBack}>← {origin.backTitle}</button>}
           <button
             type="button"
             className={`ctrl-chip ${focused ? 'active' : ''}`}
-            aria-pressed={focused} onClick={() => onFocus(focused ? undefined : 'overview')}
+            aria-pressed={focused} onClick={() => onFocus(!focused)}
           >
             {focused ? <Maximize2 size={13} /> : <Crosshair size={13} />}
             {focused ? '退出聚焦' : '聚焦核心作业区'}
@@ -168,15 +123,15 @@ export function HomeView({
             onClick={() => openIssues()}>
             <Bell size={14} />{issueLabel} <ArrowUpRight size={12} />
           </button>}
-        </div>
+        </div>}
 
-        {focus ? <FocusDock markers={markers} focus={focus} onFocus={onFocus} onGo={onGo}
-          pendingTasks={pendingTasks} pendingTruckId={pendingTruckId} battery={agvBattery} /> : <>
+        {focus ? <FocusDock onGo={onGo}
+          pendingTasks={pendingTasks} pendingTruckId={pendingTruckId} /> : <>
         <aside className="left-rail">
           <div className="glass-card kpi-hero-card stagger-in" style={{ ['--delay' as string]: '120ms' }}>
             <div className="card-head">
               <span className="card-title">今日作业吞吐</span>
-              <span className="card-tag">{paused ? '已暂停' : projection ? '回放累计' : '实时累计'}</span>
+              <span className="card-tag">{paused ? '已暂停' : projection ? '回放累计' : '仿真累计'}</span>
             </div>
             <div className="kpi-big-row">
               <div className="kpi-big">
@@ -245,26 +200,19 @@ export function HomeView({
               <span className="metric-val">{pendingTasks}<small>项</small></span>
             </button>
           </div>
+          {!projection && <div className="glass-card wave-card">
+            <div className="card-head"><span className="card-title">本批出库</span><span className="card-tag">点击跟随</span></div>
+            {jobs.map(job=>{
+              const b=hub.snapshot.boxes.find(box=>box.id===job.id)!;
+              return <button type="button" key={b.id} onClick={()=>hub.pick({view:'box',id:b.id},true)}
+                aria-pressed={hub.selection?.id===b.id} title={'三维追踪 '+b.code}>
+                <img src={b.image} alt=""/><strong>{b.code}</strong><span>{b.truckSlotLabel}</span>
+                <b>{cargoPhase(b)}</b><ArrowUpRight size={13}/>
+              </button>;
+            })}
+          </div>}
         </aside>
-
-        {/* Bottom Dock */}
         <div className="bottom-dock">
-          {/* Scene Legend Pills */}
-          <div className="scene-legend stagger-in" style={{ ['--delay' as string]: '280ms' }}>
-            <button type="button" className="legend-item" onClick={() => onOpenRack(markers[0].id)}>
-              <span className="scene-badge-dot rack" style={{ width: 7, height: 7 }} /> 货架
-            </button>
-            <button type="button" className="legend-item" onClick={() => onOpenTruck(markers[1].id)}>
-              <span className="scene-badge-dot truck" style={{ width: 7, height: 7 }} /> 运输
-            </button>
-            <button type="button" className="legend-item" onClick={() => onOpenBox(markers[2].id)}>
-              <span className="scene-badge-dot box" style={{ width: 7, height: 7 }} /> 货箱
-            </button>
-            <button type="button" className="legend-item" onClick={onOpenAgv}>
-              <span className="scene-badge-dot agv" style={{ width: 7, height: 7 }} /> 机器人
-            </button>
-          </div>
-
           <div className="glass-card online-card stagger-in" style={{ ['--delay' as string]: '240ms' }}>
             <div className="card-head" style={{ marginBottom: 2 }}>
               <span className="card-title">设备在线率</span>
@@ -331,7 +279,7 @@ export function HomeView({
               <span className="card-title">作业动态</span>
               <span className="card-tag tabular">最近事件 {events[0]?.time}</span>
             </div>
-            <div className="feed-list">
+            <div className="feed-list" key={events[0]?.id}>
               {events.map((ev) => (
                 <button
                   key={ev.id}
