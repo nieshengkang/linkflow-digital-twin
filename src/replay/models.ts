@@ -88,7 +88,10 @@ export function prepareScene(root: T.Group) {
   shadow(root, -9.6, 0, 24, 2.95, .14);
   const foot = shadow(parcel, 0, 0, 2.49, 1.99, .75);
   foot.position.y = .008;
-  decal(root, 'B  /  02', [-7.97,5.46,-1.13], 1.41, .386, '#0f52a0', '#fff');
+  for (const [name, title] of [['AisleA','A  /  01'], ['BayB','B  /  02'], ['AisleC','C  /  03']]) {
+    const label = decal(find(name), title, [0,5.46,.91], 1.41, .386, '#0f52a0', '#fff');
+    label.userData.rackLabel = true;
+  }
   decal(root, '02', [-1.89, .913, 2.531], .322, .158, '#1c4275', '#fff');
   decal(root, '出口   02', [19, 5.397, 2.59], 1.55, .48, '#006454', '#fff');
   for (const x of [3.65, 9.29, 14.93]) {

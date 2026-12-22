@@ -2,9 +2,9 @@
 from geometry import *
 
 
-def racking():
+def racking(zones):
     # Racks are individual components, with an open bay for the fork.
-    rack = Part('BayB', location=(-8, 0, -2.04))
+    rack = Part('BayB', location=(-8, 1.72, -2.04))
     for j in range(5):
         x = (j-1.5)*2.16
         for z in (-.818, .818):
@@ -33,13 +33,25 @@ def racking():
             for dx in (-.656,0,.656):
                 rack.box(steel,cx+dx,y-.048,0,.30,.073,1.56)
             rack.box(white,cx,y-.085,.881,.622,.093,.022)
-            if (level,j) in [(1,1),(2,2),(0,3)]:
-                continue
-            wrapped = (level+j)%3 == 1
-            pallet(rack, cx, y, 0, wrapped)
     rack.finish()
     instance('BayB', 'AisleA', (-15.1,0,-7.5))
     instance('BayB', 'AisleC', (-5.57,0,-7.5))
+    # B has a ground-level protected transfer lane under the first shelf.
+    # Its first tier lines up with the stacker at 1.88 m.
+    base = Part('BaseB', 'BayB')
+    for j in range(5):
+        x = (j-1.5)*2.16
+        for z in (-.818, .818):
+            base.box(blue,x,-.83,z,.125,1.79,.135,.013)
+            base.box(navy,x,-1.67,z,.221,.1,.24)
+            base.box(amber,x,-1.33,z,.155,.67,.16,.012)
+        if j < 4:
+            x += 1.08
+            base.box(steel,x,-.91,.71,2.03,1.54,.059,.012)
+            for k in range(9):
+                base.box(iron,x,-.85+.045*k,.742,1.42,.014,.018)
+            base.box(amber,x,-1.58,.744,2.02,.06,.02)
+    base.finish()
     for i, (x,z) in enumerate([(-15.4,-3.47),(-13.2,-3.47),(1.6,-4.1),(3.83,-4.1),
                                  (6.12,-5.22),(11.44,-4.85),(13.6,-4.85)]):
         if i<2:
@@ -49,12 +61,30 @@ def racking():
         else:
             instance('Staged'+str(i%2),'Staged'+str(i),(x,0,z))
 
+    # Keep meshes instanced but give every selectable unit its own identity.
+    roots = {'rack-a': 'AisleA', 'rack-b': 'BayB', 'rack-c': 'AisleC'}
+    for zone in zones:
+        parent = roots[zone['id']]
+        for bay in zone['bays']:
+            pos = ((bay['col']-1)*2.16, (3.60, 1.88, .16)[bay['row']], 0)
+            if bay['status'] == 'occupied':
+                src = 'Staged1' if bay['cargoType'] == 'white-wrapped' else 'Staged0'
+                instance(src, 'Stock_'+bay['bayCode'], pos, parent)
+            elif bay['status'] == 'empty-pallet':
+                empty = Part('Tray_'+bay['bayCode'], parent, pos)
+                tray(empty, 0, 0, 0)
+                empty.finish()
 
-def pallet(p, x, y, z, wrapped):
+
+def tray(p, x, y, z):
     for dx in (-.727, 0, .727):
         p.box(blue, x+dx, y+.094, z, .24, .168, 1.389)
     p.box(blue,x,y+.181,z,1.782,.053,1.435)
     p.box(navy,x,y+.018,z,1.781,.025,1.434)
+
+
+def pallet(p, x, y, z, wrapped):
+    tray(p, x, y, z)
     # UVs occupy only the carton or wrapped white freight in rack-zone-b.
     for i in sides:
         l = x + .431*i - .419

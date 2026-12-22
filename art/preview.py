@@ -85,10 +85,7 @@ def animate(cam, track):
     scene.frame_set(1 + round(20.85 * scene.render.fps))
 
 
-def save_preview():
-    track = json.loads(subprocess.check_output([
-        'node', '--experimental-strip-types', str(ROOT / 'art' / 'frames.mjs'), str(scene.render.fps)
-    ], cwd=ROOT))
+def save_preview(track):
     studio()
     scene.camera = make_node('Follow', None, (0, 0, 0), bpy.data.cameras.new('Follow'))
     animate(scene.camera, track)

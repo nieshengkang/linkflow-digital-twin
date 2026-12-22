@@ -6,6 +6,7 @@ import { useSimulatedMetrics } from './hooks/useSimulatedMetrics';
 import type { RackFilter, ViewId } from './types';
 import { archive, initialTrace, type TraceState } from './data/journey';
 import { Controls, PlaybackView, ReplayBar } from './replay/PlaybackView';
+import { sceneSelection } from './replay/inspection';
 import { usePlayback } from './replay/usePlayback';
 import { bayCode, liveData, project, replayAgv, replayRack, replayTruck, shipmentId, slotCode } from './replay/projection';
 import { TraceView } from './components/TraceView';
@@ -150,6 +151,15 @@ export default function App() {
   const showSearch = () => update({ panel: { kind: 'search', search: { query: '', group: 'all', index: 0 } } });
   const showIssues = (anchor?: string) => update({ panel: { kind: 'issues', tab: 'active', anchor } });
   const closePanel = () => update({ panel: undefined });
+  const inspected: Destination | undefined = screen.agv ? { view:'agv', id:screen.agv }
+    : screen.view === 'rack' ? { view:'rack', id:screen.rackId, position:screen.bay }
+    : screen.view === 'box' ? { view:'box', id:screen.boxId }
+    : screen.view === 'truck' ? { view:'truck', id:screen.truckId } : undefined;
+  const model = projection && inspected && sceneSelection(inspected, projection);
+  const locateModel = model ? () => {
+    player.showModel(model);
+    navigate('trace');
+  } : undefined;
   const anchored = panel?.kind === 'issues' && issues.find(issue => issue.id === panel.anchor);
 
   useEffect(() => {
@@ -177,7 +187,7 @@ export default function App() {
           onSearch={showSearch} onIssues={() => showIssues()} issueCount={active.length}
           onTogglePause={player.active ? player.toggle : () => setPaused(v => !v)} dateStr={dashboard.dateStr} timeStr={dashboard.timeStr} />
         {player.active && screen.view !== 'trace' && (
-          <ReplayBar player={player} onReturn={() => navigate('trace')} onExit={exitReplay} />
+          <ReplayBar player={player} onLocate={screen.agv ? undefined : locateModel} onReturn={() => navigate('trace')} onExit={exitReplay} />
         )}
         <main className="main-stage">
           {screen.view === 'home' && (
@@ -219,7 +229,7 @@ export default function App() {
           )}
         </main>
         {screen.agv && !panel && (
-          <AgvDrawer replayControls={player.active && <Controls player={player} mini />}
+          <AgvDrawer onLocate={locateModel} replayControls={player.active && <Controls player={player} mini />}
             onTrace={openTrace} units={data.units} selectedId={screen.agv} onSelect={agv => update({ agv })}
             liveBattery={metrics.agvBattery} onClose={onBack} onOpenBox={openBox} onSearch={showSearch} />
         )}

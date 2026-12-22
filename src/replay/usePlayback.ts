@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { duration, motionAt, stageMs } from './motion';
+import type { OrbitView, Selection } from './inspection';
 
 export interface Playhead {
   time: number;
@@ -15,6 +16,25 @@ export type LivePlayhead = { current: PlaybackFrame };
 
 export function usePlayback(initial: boolean, blocked: boolean) {
   const buffering = useRef(initial);
+  const [expanded, setExpanded] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [selection, select] = useState<Selection | null>(null);
+  const orbit = useRef<OrbitView | null>(null);
+  const pendingFocus = useRef(false);
+  // The camera can move at display refresh rate without re-rendering every business view.
+  const interaction = useMemo(() => ({
+    orbit, select, pendingFocus,
+    save(pose: OrbitView | null) {
+      if (!!pose !== !!orbit.current) setManual(!!pose);
+      orbit.current = pose;
+    },
+  }), []);
+  const resetScene = () => {
+    interaction.save(null);
+    pendingFocus.current = false;
+    select(null);
+    setExpanded(false);
+  };
   const head = useRef<PlaybackFrame>({ active: initial, playing: initial, speed: 1, time: 0, wide: false, blocked });
   const [view, setView] = useState(head.current);
   const publish = (patch: Partial<Playhead>) => {
@@ -51,17 +71,28 @@ export function usePlayback(initial: boolean, blocked: boolean) {
   }, [view.active, view.playing, blocked]);
 
   return {
-    ...view, blocked, head, buffering,
+    ...view, blocked, head, buffering, expanded, setExpanded, selection, manual, interaction,
     frame: motionAt(view.time),
+    showModel: (item: Selection) => {
+      pendingFocus.current = true;
+      select(item);
+    },
     start: () => {
+      resetScene();
       buffering.current = true;
       publish({ active: true, time: 0, playing: true, speed: 1, wide: false });
     },
-    exit: () => publish({ active: false, time: 0, playing: false }),
+    exit: () => {
+      resetScene();
+      publish({ active: false, time: 0, playing: false });
+    },
     toggle: () => publish(head.current.time >= duration ? { time: 0, playing: true } : { playing: !head.current.playing }),
     seek: (ms: number, play = false) => publish({ time: Math.min(duration, Math.max(ms, 0)), playing: play && ms < duration }),
     rate: (speed: number) => publish({ speed }),
-    camera: () => publish({ wide: !head.current.wide }),
+    camera: (wide: boolean) => {
+      interaction.save(null);
+      publish({ wide });
+    },
   };
 }
 

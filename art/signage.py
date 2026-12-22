@@ -40,7 +40,7 @@ def markings():
     lettering('AGV-02', 'Robot', (0, .315, .866), .356, .064)
     lettering('BX-4028', 'Parcel', (-.49, .357, .580), .253, .047)
     lettering('SC-01', 'Lift', (0, -.162, .846), .357, .067, paint)
-    lettering('B-1-02', 'BayB', (0, 1.794, .901), .469, .082)
+    lettering('B-1-02', 'BayB', (0, .074, .901), .469, .082)
     lettering('TRK-06', 'Lorry', (6.98, 1.59, 1.155), .43, .085)
     lettering('T6-A3', 'Lorry', (3.98, 1.239, 1.22), .465, .082, paint, navy)
     lettering('LINKFLOW', 'Shutter2', (3.261, .271, .083), 3.49, .427, paint)

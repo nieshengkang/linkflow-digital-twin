@@ -3,6 +3,8 @@ import { lens, epoxyFloor } from './finish';
 import { cameraPose } from './camera';
 import { prepareScene, release, warehouseAsset } from './models';
 import { motionAt } from './motion';
+import { navigation, type SceneInput } from './navigation';
+import type { OrbitView } from './inspection';
 import type { LivePlayhead } from './usePlayback';
 
 // Procedural HDR softboxes model the long roof apertures, window bands and
@@ -34,7 +36,7 @@ function skylights(renderer: T.WebGLRenderer) {
   return env;
 }
 
-export async function mountWarehouse(canvas: HTMLCanvasElement, tag: HTMLElement, head: LivePlayhead, signal: AbortSignal) {
+export async function mountWarehouse(canvas: HTMLCanvasElement, tag: HTMLElement, head: LivePlayhead, signal: AbortSignal, input: SceneInput) {
   const root = await warehouseAsset();
   if (signal.aborted) return;
   const animate = prepareScene(root);
@@ -65,6 +67,9 @@ export async function mountWarehouse(canvas: HTMLCanvasElement, tag: HTMLElement
   scene.add(root, sun, sun.target, sky, edge);
   const point = new T.Vector3();
   let lastTime = -1, lastWide = false, aspect = 1, width = 0, height = 0;
+  let lastOrbit: OrbitView | null = null;
+  const nav = navigation(canvas,root,camera,input,() => { lastTime = -1; },signal);
+  const walls = ['Hall','DockDoors'].map(name => root.getObjectByName(name)!);
   function size() {
     width = Math.max(2, canvas.clientWidth);
     height = Math.max(2, canvas.clientHeight);
@@ -80,42 +85,60 @@ export async function mountWarehouse(canvas: HTMLCanvasElement, tag: HTMLElement
   let id = 0;
   function draw() {
     const { time, wide } = head.current;
-    if (lastTime === time && wide === lastWide) return;
-    lastTime = time; lastWide = wide;
+    const orbit = input.interaction.orbit.current;
+    const moving = lastTime !== time || lastWide !== wide || lastOrbit !== orbit;
+    if (!moving) return false;
+    lastTime = time; lastWide = wide; lastOrbit = orbit;
     const f = motionAt(time);
     animate(f);
-    const pose = cameraPose(f,wide,aspect);
-    camera.fov = pose.fov;
+    if (camera.view?.enabled) camera.clearViewOffset();
     camera.aspect = aspect;
-    camera.position.set(...pose.eye);
-    camera.lookAt(...pose.aim);
+    if (orbit) {
+      nav.place(orbit);
+    } else {
+      const pose = cameraPose(f,wide,aspect);
+      camera.fov = pose.fov;
+      camera.position.set(...pose.eye);
+      nav.target.set(...pose.aim);
+      camera.lookAt(nav.target);
+    }
+    nav.cutaway(orbit?.follow);
+    const distance = camera.position.distanceTo(nav.target);
+    const field = 2*distance*Math.tan(camera.fov*Math.PI/360);
+    const overview = orbit ? field > 10 : wide;
+    // Cut away the outer facade when orbiting behind it.
+    const behind = !!orbit && camera.position.z < -8.1;
+    walls[0].visible = !behind && !(orbit && camera.position.x < -18.5);
+    walls[1].visible = !behind;
     camera.updateProjectionMatrix();
-    (scene.fog as T.Fog).near = pose.distance + (wide ? 5 : 1.9);
-    (scene.fog as T.Fog).far = pose.distance + (wide ? 38 : 17);
-    const half = wide ? 32 : Math.min(15, Math.max(7.5, pose.field*aspect*.73));
+    (scene.fog as T.Fog).near = distance + (overview ? 5 : 1.9);
+    (scene.fog as T.Fog).far = distance + (overview ? 38 : 17);
+    const half = overview ? 32 : Math.min(15, Math.max(7.5, field*aspect*.73));
     const shadow = sun.shadow.camera;
     shadow.left=-half; shadow.right=half; shadow.top=half; shadow.bottom=-half;
     shadow.updateProjectionMatrix();
-    const track = Math.round(pose.aim[0]*64)/64;
+    const track = Math.round(nav.target.x*64)/64;
     sun.position.set(track-10,19,17);
     sun.target.position.set(track,0,0);
-    if (reflection) reflection.visible = !wide && f.s < 5.65;
-    finish.render(scene,pose.distance,wide);
-    tag.style.visibility = wide ? 'visible' : 'hidden';
-    if (wide) {
+    if (reflection) reflection.visible = !overview && nav.target.x < 17;
+    finish.render(scene,distance,overview || !!orbit);
+    tag.style.visibility = wide && !orbit ? 'visible' : 'hidden';
+    if (wide && !orbit) {
       point.set(f.x, f.loaded ? 4.6 : f.y+1.94, f.z).project(camera);
       const x = Math.min(width-53,Math.max(53,(point.x+1)*width*.5));
       const y = Math.max(49,(1-point.y)*height*.5 - 10);
       tag.style.transform = 'translate(' + x + 'px,' + y + 'px) translate(-50%,-100%)';
     }
+    return true;
   }
   function tick() {
-    draw();
+    nav.updateHover(performance.now(), draw());
     id = requestAnimationFrame(tick);
   }
   const dispose = () => {
     cancelAnimationFrame(id);
     resize.disconnect();
+    nav.dispose();
     release(root);
     reflection?.geometry.dispose();
     reflection?.dispose();
@@ -127,4 +150,5 @@ export async function mountWarehouse(canvas: HTMLCanvasElement, tag: HTMLElement
   };
   signal.addEventListener('abort', dispose, { once: true });
   tick();
+  return nav.api;
 }

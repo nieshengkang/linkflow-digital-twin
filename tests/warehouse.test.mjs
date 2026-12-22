@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import { duration, motionAt, stageMs } from '../src/replay/motion.ts';
 import { cameraPose } from '../src/replay/camera.ts';
 import { rigAt } from '../src/replay/rig.ts';
+import { isCarried } from '../src/data/mockData.ts';
+import { project, bayCode, slotCode } from '../src/replay/projection.ts';
+import { nearestBay, profileFor, sceneSelection, selectable } from '../src/replay/inspection.ts';
 
 const at = s => rigAt(motionAt(s * stageMs));
 const close = (x, y) => assert.ok(Math.abs(x - y) < 1e-6, x + ' != ' + y);
@@ -75,4 +78,59 @@ test('两种镜头在不同宽高比及六个交接点均连续，焦距匹配�
       }
     }
   }
+});
+
+test('三组货架的 36 个库位按模型坐标对应库存，点选在库货物可双向定位', () => {
+  const snapshot = project(motionAt(0));
+  const buffer = readFileSync(new URL('../public/assets/replay/warehouse.glb', import.meta.url));
+  const {nodes} = JSON.parse(buffer.toString('utf8', 20, 20+buffer.readUInt32LE(12)));
+  const catalog = new Map(nodes.map(n => [n.name,n]));
+  for (const zone of snapshot.racks) {
+    for (const bay of zone.bays) {
+      const target = { view:'rack', id:zone.id, position:bay.bayCode };
+      const selected = sceneSelection(target,snapshot);
+      assert.ok(selectable(selected.node) && catalog.has(selected.node));
+      assert.equal(nearestBay(selected.node, (bay.col-1)*2.16, [3.6,1.88,.16][bay.row]), bay.bayCode);
+      assert.deepEqual(profileFor(selected,snapshot).target,target);
+      const stock = catalog.get('Stock_'+bay.bayCode);
+      assert.equal(!!stock, !!bay.boxId && !isCarried(bay.boxId),bay.bayCode);
+      assert.equal(catalog.has('Tray_'+bay.bayCode), bay.status === 'empty-pallet');
+      if (!stock) continue;
+      assert.ok(catalog.get(selected.node).children.includes(nodes.indexOf(stock)));
+      assert.equal(nearestBay(selected.node, ...stock.translation.slice(0,2)),bay.bayCode);
+      const box = { view:'box', id:bay.boxId };
+      const pick = sceneSelection(box,snapshot);
+      assert.equal(pick.node,stock.name);
+      assert.deepEqual(profileFor(pick,snapshot).target,box);
+    }
+  }
+  assert.equal(sceneSelection({ view:'agv', id:'agv-01' },snapshot),undefined);
+  assert.equal(sceneSelection({ view:'truck', id:'trk-01' },snapshot),undefined);
+  assert.equal(sceneSelection({ view:'box', id:'bx-4092' },snapshot),undefined);
+  assert.equal(profileFor({node:'Staged0'},snapshot).target,undefined);
+});
+
+test('三维数据卡与业务页共享回放数据，切换环节和倒拖保留点选对象', () => {
+  const scenes = [0,11200,21150,29500,36000,21150].map(time => project(motionAt(time)));
+  const picks = [
+    { node:'Parcel' }, { node:'BayB',bay:bayCode }, { node:'Robot' }, { node:'Lorry' },
+  ];
+  const values = scenes.map(scene => {
+    const cards = picks.map(p => profileFor(p,scene));
+    cards.forEach((card,i) => assert.equal(sceneSelection(card.target,scene).node,picks[i].node));
+    assert.equal(cards[0].title,scene.box.code);
+    assert.equal(cards[2].status,scene.robot.statusLabel);
+    assert.equal(cards[3].target.position,slotCode);
+    return cards.map(card => Object.fromEntries(card.rows));
+  });
+  assert.equal(values[0][1][bayCode],'空库位');
+  assert.equal(values[1][1][bayCode],'BX-4028');
+  assert.equal(values[1][1]['库位'],'10 / 12');
+  assert.equal(values[2][1]['库位'],'9 / 12');
+  assert.match(values[2][2]['载重'],/^245 /);
+  assert.equal(values[2][3][slotCode],'已预留');
+  assert.match(values[3][2]['载重'],/^0 /);
+  assert.equal(values[3][3][slotCode],'已装车');
+  assert.equal(profileFor(picks[0],scenes[4]).status,'已发运');
+  assert.deepEqual(values[5],values[2]);
 });

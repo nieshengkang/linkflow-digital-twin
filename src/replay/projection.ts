@@ -100,7 +100,7 @@ export function project(f: Frame) {
     agvBattery: robot.batteryPct,
   };
   return {
-    dashboard, boxes: [box, ...BOX_CATALOG], trucks: [vehicle, ...TRUCK_UNITS],
+    dashboard, frame: f, boxes: [box, ...BOX_CATALOG], trucks: [vehicle, ...TRUCK_UNITS],
     racks: RACK_ZONES.map(item => item.id === rack.id ? zone : item),
     units: AGV_UNITS.map(unit => unit.id === empty.id ? robot : unit), events, box, robot, zone, vehicle,
   };

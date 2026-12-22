@@ -8,12 +8,16 @@ from hall import racking, hoist, building, exterior
 from preview import save_preview
 from signage import markings
 
+track = json.loads(subprocess.check_output([
+    'node', '--experimental-strip-types', str(ROOT / 'art' / 'frames.mjs'), str(scene.render.fps)
+], cwd=ROOT))
+
 carton()
 robot()
 conveyors()
 lorry()
 hoist()
-racking()
+racking(track['racks'])
 building()
 exterior()
 markings()
@@ -29,4 +33,4 @@ bpy.ops.export_scene.gltf(filepath=str(OUT / 'warehouse.glb'), export_format='GL
 print("GLB", (OUT / 'warehouse.glb').stat().st_size, len(nodes), "parts")
 
 # Embed textures and motion only after the lightweight web export.
-save_preview()
+save_preview(track)

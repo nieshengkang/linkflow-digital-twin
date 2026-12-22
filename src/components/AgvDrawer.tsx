@@ -8,13 +8,14 @@ import {
   BatteryCharging,
   Cpu,
   Gauge,
-  HeartPulse, Search,
+  HeartPulse, LocateFixed, Search,
   X,
 } from 'lucide-react';
 import { AgvUnit } from '../types';
 
 interface AgvDrawerProps {
   replayControls?: ReactNode;
+  onLocate?: () => void;
   selectedId: string;
   onSelect: (id: string) => void;
   units: AgvUnit[];
@@ -26,7 +27,7 @@ interface AgvDrawerProps {
 }
 
 export function AgvDrawer({
-  selectedId, onSelect, replayControls,
+  selectedId, onSelect, replayControls, onLocate,
   units,
   liveBattery,
   onClose,
@@ -97,6 +98,7 @@ export function AgvDrawer({
           ))}
         </div>
 
+        {onLocate && <button type="button" className="locate-model" onClick={onLocate}><LocateFixed size={15}/>三维定位</button>}
         <IssueLink objectId={unit.id} />
         </div>
 
