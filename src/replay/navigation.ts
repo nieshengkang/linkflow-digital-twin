@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { isRack, nearestBay, selectable, type OrbitView, type SceneApi, type Selection } from './inspection';
+import { isRack, nearestBay, rackSlots, selectable, type OrbitView, type SceneApi, type Selection } from './inspection';
 import type { Playback } from './usePlayback';
 
 export interface SceneInput {
@@ -50,15 +50,11 @@ export function navigation(canvas: HTMLCanvasElement, root: T.Group, camera: T.P
   const empty: { rack:T.Object3D; bounds:T.Box3; bay:string }[] = [];
   const depth = new T.Vector3(1.99,1.48,.02);
   for (const rack of objects.values()) {
-    if (!isRack(rack.name)) continue;
-    for (const x of [-2.16,0,2.16,4.32]) {
-      for (const y of [.16,1.88,3.60]) {
-        const bay = nearestBay(rack.name,x,y)!;
-        slots.set(bay,{rack,centre:new T.Vector3(x,y+.76,.963)});
-        if (objects.has('Stock_'+bay)) continue;
-        const centre = rack.localToWorld(new T.Vector3(x,y+.76,-.64));
-        empty.push({rack,bay,bounds:new T.Box3().setFromCenterAndSize(centre,depth)});
-      }
+    for (const {code:bay,x,y} of rackSlots(rack.name)) {
+      slots.set(bay,{rack,centre:new T.Vector3(x,y+.845,.963)});
+      if (objects.has('Stock_'+bay)) continue;
+      const centre = rack.localToWorld(new T.Vector3(x,y+.845,-.64));
+      empty.push({rack,bay,bounds:new T.Box3().setFromCenterAndSize(centre,depth)});
     }
   }
   const ray = new T.Raycaster();
@@ -67,8 +63,10 @@ export function navigation(canvas: HTMLCanvasElement, root: T.Group, camera: T.P
   function pick(x: number, y: number): Selection | null {
     const rect = canvas.getBoundingClientRect();
     mouse.set(2*(x-rect.left)/rect.width-1, 1-2*(y-rect.top)/rect.height);
-    ray.near = camera.near;
     ray.setFromCamera(mouse,camera);
+    // The clip distance is perpendicular to the near plane, not along the
+    // ray. Match the visible section even at the edges of an offset view.
+    ray.near = camera.near / ray.ray.direction.dot(camera.getWorldDirection(hitPoint));
     const hit = ray.intersectObjects(solids,false).find(i => visible(i.object));
     const side = mouse.x > 0 ? 'left' : 'right';
     let nearest = hit?.distance ?? Infinity;
@@ -107,6 +105,7 @@ export function navigation(canvas: HTMLCanvasElement, root: T.Group, camera: T.P
   const saved = new Map<T.Mesh,T.MeshStandardMaterial>();
   let selected: Selection | null = null;
   function highlight(item: Selection | null) {
+    const changedBay = selected !== null && selected.bay !== item?.bay;
     selected = item;
     const name = item?.node;
     marker.removeFromParent();
@@ -116,7 +115,7 @@ export function navigation(canvas: HTMLCanvasElement, root: T.Group, camera: T.P
       marker.position.copy(slot.centre);
     }
     const tracked = interaction.orbit.current?.follow;
-    if (!signal.aborted && tracked && tracked !== name) save();
+    if (!signal.aborted && tracked && (tracked !== name || changedBay)) save();
     for (const [mesh,original] of saved) {
       if (mesh.material instanceof T.MeshStandardMaterial) mesh.material.dispose();
       mesh.material = original;
@@ -177,8 +176,14 @@ export function navigation(canvas: HTMLCanvasElement, root: T.Group, camera: T.P
     save(follow);
   });
 
+  function focusedSlot(name: string) {
+    const slot = selected?.bay && slots.get(selected.bay);
+    return slot && slot.rack.name === name ? slot : undefined;
+  }
   function focusPoint(name: string) {
     const node = objects.get(name)!;
+    const slot = focusedSlot(name);
+    if (slot) return node.localToWorld(slot.centre.clone().setZ(.36));
     const centre = isRack(name) ? new T.Vector3(1.08,2.6,0)
       : name === 'Lorry' ? new T.Vector3(4.48,1.84,0)
       : new T.Vector3(0,name === 'Parcel' ? .53 : name === 'Robot' ? .59 : .72,0);
@@ -186,10 +191,16 @@ export function navigation(canvas: HTMLCanvasElement, root: T.Group, camera: T.P
   }
   const reserved = () => Math.min(304, canvas.clientWidth*.4);
   const panels = [0,1,2,3].map(i => root.getObjectByName('Shutter'+i)!);
+  const near = camera.near;
   function cutaway(follow?:string) {
     controls.zoomToCursor = !follow;
     // Look through the front aisle or trailer wall only during explicit inspection.
-    objects.get('BayB')!.visible = !follow || !/^(Aisle[AC]|(?:Stock|Tray)_[AC]-)/.test(follow);
+    const rear = !!follow && /^(Aisle[AC]|(?:Stock|Tray)_[AC]-)/.test(follow);
+    objects.get('BayB')!.visible = !rear;
+    // Look past the staging lane when inspecting a specific rear bay.
+    // Retain the entire shelf opening, including the near face of its stock.
+    camera.near = rear && (!isRack(follow) || focusedSlot(follow))
+      ? Math.max(near,camera.position.distanceTo(target)-2.05) : near;
     for (const panel of panels) panel.visible = follow !== 'Parcel';
   }
   function place(view: OrbitView) {
@@ -213,13 +224,15 @@ export function navigation(canvas: HTMLCanvasElement, root: T.Group, camera: T.P
   }
   function locate(name:string) {
     if (!objects.has(name)) return;
-    const wide = name === 'Lorry' || isRack(name);
+    const bay = focusedSlot(name);
+    const wide = name === 'Lorry' || (isRack(name) && !bay);
     const available = Math.max(1,canvas.clientWidth-reserved()) / Math.max(1,canvas.clientHeight);
-    const span = wide ? Math.max(7.9,11.8/available) : Math.max(3.58,3.5/available);
+    const span = wide ? Math.max(7.9,11.8/available)
+      : bay ? Math.max(2.94,3.35/available) : Math.max(3.58,3.5/available);
     const distance = .5*span / Math.tan(26*Math.PI/360);
     target.copy(focusPoint(name));
     camera.fov = 26;
-    camera.position.set(isRack(name) ? .08 : .44,isRack(name) ? .34 : .42,1)
+    camera.position.set(isRack(name) ? .08 : .44,bay ? .14 : isRack(name) ? .34 : .42,1)
       .normalize().multiplyScalar(distance).add(target);
     save(name);
   }

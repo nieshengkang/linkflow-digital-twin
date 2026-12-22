@@ -3,6 +3,8 @@ import { archive, stageNames } from '../data/journey.ts';
 // World axes are X along the line, Y up, Z toward the operator. All handoffs
 // use a single parcel pose. Time is absolute, so seeking never stacks deltas.
 export const stageMs = 6000;
+// A paused chapter and its projected station always land on the same pose.
+export const stops = [.5, 1.9, 2.88, 3.5, 4.85, 5.66] as const;
 export const duration = archive.flow.length * stageMs;
 export const clamp = (t: number) => Math.min(1, Math.max(0, t));
 const ease = (t: number) => t * t * (3 - 2 * t);

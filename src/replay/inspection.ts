@@ -1,5 +1,5 @@
 import type { Destination } from '../data/operations.ts';
-import { isCarried } from '../data/mockData.ts';
+import { isCarried, RACK_ZONES } from '../data/mockData.ts';
 import { bayCode, slotCode, type Projection } from './projection.ts';
 
 // Persist identifiers only. The selected object's measurements are resolved
@@ -21,6 +21,16 @@ export type SceneApi = {
 const rackIds: Record<string, string> = { AisleA:'rack-a', BayB:'rack-b', AisleC:'rack-c' };
 export const isRack = (name: string) => Object.hasOwn(rackIds, name);
 export const selectable = (name: string) => isRack(name) || /^(Parcel|Lorry|Robot|Staged\d+|(?:Stock|Tray)_[ABC]-[123]-0[1-4])$/.test(name);
+
+// Front plates measured in Blender. The three assemblies share one mesh,
+// so these coordinates are local to each rack, including the raised B aisle.
+export function rackSlots(name: string) {
+  const zone = RACK_ZONES.find(r => r.id === rackIds[name]);
+  return zone?.bays.map(bay => ({
+    code: bay.bayCode, status: bay.status, x: (bay.col - 1) * 2.16,
+    y: [3.515, 1.795, .075][bay.row], z: .892,
+  })) ?? [];
+}
 
 // Intersections are relative to the rack, including the raised transfer aisle under B.
 export function nearestBay(name: string, x: number, y: number) {

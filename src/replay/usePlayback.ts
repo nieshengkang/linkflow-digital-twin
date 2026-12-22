@@ -17,6 +17,7 @@ export type LivePlayhead = { current: PlaybackFrame };
 export function usePlayback(initial: boolean, blocked: boolean) {
   const buffering = useRef(initial);
   const [expanded, setExpanded] = useState(false);
+  const [showRoute, setShowRoute] = useState(true);
   const [manual, setManual] = useState(false);
   const [selection, select] = useState<Selection | null>(null);
   const orbit = useRef<OrbitView | null>(null);
@@ -34,6 +35,7 @@ export function usePlayback(initial: boolean, blocked: boolean) {
     pendingFocus.current = false;
     select(null);
     setExpanded(false);
+    setShowRoute(true);
   };
   const head = useRef<PlaybackFrame>({ active: initial, playing: initial, speed: 1, time: 0, wide: false, blocked });
   const [view, setView] = useState(head.current);
@@ -71,7 +73,7 @@ export function usePlayback(initial: boolean, blocked: boolean) {
   }, [view.active, view.playing, blocked]);
 
   return {
-    ...view, blocked, head, buffering, expanded, setExpanded, selection, manual, interaction,
+    ...view, blocked, head, buffering, expanded, setExpanded, selection, manual, interaction, showRoute, setShowRoute,
     frame: motionAt(view.time),
     showModel: (item: Selection) => {
       pendingFocus.current = true;

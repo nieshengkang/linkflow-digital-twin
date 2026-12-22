@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { duration, motionAt, stageMs } from '../src/replay/motion.ts';
+import { duration, motionAt, stageMs, stops } from '../src/replay/motion.ts';
 import { cameraPose } from '../src/replay/camera.ts';
 import { rigAt } from '../src/replay/rig.ts';
 import { isCarried } from '../src/data/mockData.ts';
 import { project, bayCode, slotCode } from '../src/replay/projection.ts';
-import { nearestBay, profileFor, sceneSelection, selectable } from '../src/replay/inspection.ts';
+import { stations } from '../src/replay/route.ts';
+import { signalsAt } from '../src/replay/signals.ts';
+import { nearestBay, profileFor, rackSlots, sceneSelection, selectable } from '../src/replay/inspection.ts';
 
 const at = s => rigAt(motionAt(s * stageMs));
 const close = (x, y) => assert.ok(Math.abs(x - y) < 1e-6, x + ' != ' + y);
@@ -133,4 +135,57 @@ test('三维数据卡与业务页共享回放数据，切换环节和倒拖保�
   assert.equal(values[3][3][slotCode],'已装车');
   assert.equal(profileFor(picks[0],scenes[4]).status,'已发运');
   assert.deepEqual(values[5],values[2]);
+});
+
+test('全景六个站点与进度条、库位占用、搬运和装车状态对齐', () => {
+  assert.equal(stations.length,6);
+  for (const [i, f] of stations.entries()) {
+    assert.equal(f.index,i);
+    assert.equal(f.s,stops[i]);
+    assert.equal(Math.round(f.s*stageMs)%10,0);
+    assert.deepEqual(rigAt(f).Parcel.position, [f.x,f.y,f.z]);
+  }
+  const [inbound,storage,sort,transfer,load,dispatch] = stations;
+  assert.equal(signalsAt(inbound).receive,'reading');
+  assert.equal(project(storage).zone.bays.find(b=>b.bayCode===bayCode).boxId,project(storage).box.id);
+  assert.equal(sort.onRack,false);
+  assert.ok(sort.diverter>0 && sort.z===sort.diverter);
+  assert.equal(project(transfer).robot.loadKg,245);
+  assert.equal(project(load).vehicle.slots.find(p=>p.label===slotCode).state,'loaded');
+  assert.ok(dispatch.truckTravel>0 && signalsAt(dispatch).released);
+});
+
+test('标牌在三组货架正面且点击标牌与格位中心命中同一条库存记录', () => {
+  const labels = new Set();
+  for (const name of ['AisleA','BayB','AisleC']) {
+    const slots = rackSlots(name);
+    assert.equal(slots.length,12);
+    for (const {code,x,y,z} of slots) {
+      assert.equal(nearestBay(name,x,y),code);
+      assert.equal(nearestBay(name,x,y+.845),code);
+      close(z,.892);
+      labels.add(code);
+    }
+  }
+  assert.equal(labels.size,36);
+  assert.ok(labels.has(bayCode));
+  assert.deepEqual(rackSlots('Robot'),[]);
+});
+
+test('信号灯及地面导向可倒放，行进方向和调度数据一致，未封厢不放行', () => {
+  const frames = [];
+  for (let ms=0; ms<=duration; ms+=40) {
+    const f = motionAt(ms), signal = signalsAt(f);
+    const { robot } = project(f);
+    assert.equal(signal.driving!==0, robot.speedMs>0);
+    if (signal.driving>0) assert.ok(robot.carrying && !signal.returning);
+    if (signal.driving<0) assert.ok(!robot.carrying && signal.returning);
+    if (signal.headlights>0 || f.truckTravel>0) assert.ok(signal.released);
+    if (signal.released) assert.ok(f.loaded && f.shutter===1);
+    frames.push([ms,signal]);
+  }
+  assert.equal(signalsAt(motionAt(0)).receive,'idle');
+  assert.equal(signalsAt(motionAt(2.63*stageMs)).sort,'reading');
+  assert.equal(signalsAt(motionAt(duration)).sort,'passed');
+  for (const [ms,signal] of frames.reverse()) assert.deepEqual(signalsAt(motionAt(ms)),signal);
 });

@@ -98,6 +98,7 @@ export function lens(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
       shader.uniforms.pixel.value.set(1/width,1/height);
     },
     render(scene:T.Scene,focus:number,wide:boolean) {
+      shader.uniforms.clips.value.set(camera.near,camera.far);
       shader.uniforms.focus.value = focus;
       shader.uniforms.wide.value = Number(wide);
       shader.uniforms.focal.value = target.height/(2*Math.tan(camera.fov*Math.PI/360));

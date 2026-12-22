@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { archive, stageNames } from '../data/journey';
 import type { Destination } from '../data/operations';
-import { duration, stageMs, timeText, sortingGateX } from './motion';
+import { duration, stageMs, stops, timeText, sortingGateX } from './motion';
 import { bayCode, slotCode, type Projection } from './projection';
 import type { Playback } from './usePlayback';
 import { profileFor, type Selection, type SceneApi } from './inspection';
@@ -51,16 +51,21 @@ function ObjectCard({ player, snapshot, onGo, locate }: SceneProps & { locate?: 
   );
 }
 
+const stationNames = ['收货口', bayCode, '分拣口 02', 'AGV-02', slotCode, '园区出口'];
+
 function Warehouse({ player, snapshot, onGo }: SceneProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const label = useRef<HTMLButtonElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const tooltip = useRef<HTMLDivElement>(null);
   const api = useRef<SceneApi | undefined>(undefined);
   const [hovered, setHovered] = useState<Selection | null>(null);
   const info = hovered && profileFor(hovered, snapshot);
   const [status, setStatus] = useState<'loading' | 'ready' | 'flat'>('loading');
-  const { head, frame, buffering, interaction, selection, manual, expanded, setExpanded } = player;
+  const { head, frame, buffering, interaction, selection, manual, expanded, setExpanded, showRoute, setShowRoute } = player;
   const ready = status === 'ready';
+  const panorama = ready && player.wide && !manual;
+  const tracing = panorama && !selection && showRoute;
   const select = (node:string) => interaction.select({node,side:'right'});
   useEffect(() => {
     if (status === 'loading') return;
@@ -79,7 +84,7 @@ function Warehouse({ player, snapshot, onGo }: SceneProps) {
       }
       const { mountWarehouse } = await import('./renderer');
       if (signal.aborted) return;
-      api.current = await mountWarehouse(canvas.current!, label.current!, head, signal, {
+      api.current = await mountWarehouse(canvas.current!, label.current!, layer.current!, head, signal, {
         interaction, tooltip:tooltip.current!, hover:setHovered,
       });
       if (!signal.aborted) setStatus('ready');
@@ -96,7 +101,24 @@ function Warehouse({ player, snapshot, onGo }: SceneProps) {
     <div className="warehouse" data-state={status} aria-label="仓内作业演示">
       <canvas ref={canvas} aria-label="物流全链路三维场景" tabIndex={ready ? 0 : -1}
         aria-description="左键拖动旋转，右键拖动平移，滚轮缩放。方向键旋转，加减键缩放，点选对象查看数据。" />
-      <button type="button" ref={label} className="parcel-tag" hidden={!ready || !player.wide || manual}
+      <div ref={layer} className="route-layer" role="group" aria-label="作业轨迹" hidden={!tracing}>
+        <svg width="100%" height="100%" aria-hidden="true">
+          <path className="route-guides" />
+          <path className="route-plan" />
+          <path className="route-done" />
+          <circle className="route-head" r="5" />
+        </svg>
+        {archive.flow.map(({id},i) => {
+          const title = '定位'+stageNames[id]+' · '+stationNames[i];
+          return <button key={id} type="button" title={title} aria-label={title}
+            className={i < frame.completed ? 'passed' : ''} aria-current={frame.index === i ? 'step' : undefined}
+            onClick={() => player.seek(stops[i]*stageMs)}>
+            <span>{i < frame.completed ? <Check size={12} strokeWidth={3}/> : i+1}</span>
+            <b>{stationNames[i]}</b>
+          </button>;
+        })}
+      </div>
+      <button type="button" ref={label} className="parcel-tag" hidden={!panorama}
         onClick={() => select('Parcel')}>{archive.code}</button>
       <div ref={tooltip} className="scene-hover" aria-hidden="true" hidden={!info}>{info?.title}{info?.kind === 'rack' && hovered?.bay ? ' · '+hovered.bay : ''}</div>
       {status === 'loading' && <span className="scene-warming">正在载入仓库场景…</span>}
@@ -115,8 +137,12 @@ function Warehouse({ player, snapshot, onGo }: SceneProps) {
           {expanded ? <Shrink size={16} /> : <Expand size={16} />}
         </button>
       </div>
-      {ready && !selection && <div className="scene-help"><Mouse size={14}/>拖动旋转<i/>右键平移<i/>滚轮缩放<i/>点击查看数据</div>}
+      {ready && !selection && <div className="scene-help"><Mouse size={14}/>拖动旋转<i/>右键平移<i/>滚轮缩放<i/>{tracing ? '点击站点跳转' : '点击查看数据'}</div>}
       {ready && <div className={'scene-tools'+(selection?.side === 'right' ? ' on-left' : '')} aria-label="缩放与复位">
+        {panorama && !selection && <button type="button" className="route-toggle" aria-pressed={showRoute}
+          title={showRoute ? '隐藏作业轨迹' : '显示作业轨迹'} onClick={() => setShowRoute(v => !v)}>
+          <Route size={15}/>轨迹
+        </button>}
         <button type="button" aria-label="拉近视角" title="拉近 (+)" onClick={() => api.current?.zoom(.8)}><Plus size={16}/></button>
         <button type="button" aria-label="拉远视角" title="拉远 (-)" onClick={() => api.current?.zoom(1.25)}><Minus size={16}/></button>
         <button type="button" aria-label="重置视角" title="重置视角" onClick={() => player.camera(player.wide)}><RotateCcw size={15}/></button>
@@ -162,7 +188,6 @@ function SideElevation({ player, select }: Pick<Props, 'player'> & { select: (na
   );
 }
 
-const stops = [.5, 1.9, 2.88, 3.5, 4.85, 5.66];
 const mmss = (ms: number) => timeText(Math.floor(ms / 1000)).slice(3);
 
 export function Controls({ player, mini = false }: { player: Playback; mini?: boolean }) {
@@ -179,7 +204,7 @@ export function Controls({ player, mini = false }: { player: Playback; mini?: bo
       {!mini && <button type="button" className="icon-btn" aria-label="下一环节" disabled={frame.index === 5}
         onClick={() => jump(frame.index + 1)}><ChevronRight size={17} /></button>}
       <span className="transport-time tabular"><b>{mmss(time)}</b> / {mmss(duration)}</span>
-      <input type="range" min={0} max={duration} step={50} value={time} aria-label="回放进度" aria-valuetext={mmss(time) + ' ' + frame.stage}
+      <input type="range" min={0} max={duration} step={10} value={time} aria-label="回放进度" aria-valuetext={mmss(time) + ' ' + frame.stage}
         onChange={event => player.seek(+event.currentTarget.value)} />
       <select aria-label="回放速度" value={speed} onChange={event => player.rate(+event.currentTarget.value)}>
         {[.5, 1, 1.5, 2].map(n => <option key={n} value={n}>{n}×</option>)}

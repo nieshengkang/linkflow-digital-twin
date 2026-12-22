@@ -45,6 +45,59 @@
   border: 5px solid transparent;
   border-top-color: #1453d4;
 }
+.route-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.route-layer svg { overflow: visible; }
+.route-layer path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.route-guides { stroke: #16447877; stroke-width: 1.25; stroke-dasharray: 2 4; }
+.route-plan, .route-done { filter: drop-shadow(0 1px 1px #04346670); }
+.route-plan { stroke: #fff; stroke-width: 2.5; stroke-dasharray: 5 6; }
+.route-done { stroke: #02c6a2; stroke-width: 3.5; }
+.route-head { fill: #1960ee; stroke: white; stroke-width: 2.5; filter: drop-shadow(0 0 3px #0d51b9); }
+.route-layer button {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px 4px 4px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid #faffff;
+  color: #344a68;
+  background: #f8fbffed;
+  box-shadow: 0 3px 9px #132e5b23;
+  font-size: 11px;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.route-layer button span {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #e1eafa;
+  font-weight: 750;
+}
+.route-layer .passed { color: #006751; }
+.route-layer .passed span { background: #cdf7ec; }
+.route-layer button:is(:hover, :focus-visible, [aria-current="step"]) {
+  background: #1356dd;
+  color: white;
+  border-color: #a6c7ff;
+  box-shadow: 0 3px 12px #004bce47;
+}
+.route-layer button:is(:hover, :focus-visible, [aria-current="step"]) span { background: white; color: #1356dd; }
+.scene-tools .route-toggle { padding: 0 9px; margin-right: 3px; }
+.scene-tools .route-toggle[aria-pressed="true"] { background: #e6efff; color: #144fd4; }
+@container (max-width: 690px) {
+  .route-layer button { padding: 0; width: 28px; justify-content: center; }
+  .route-layer button b { display: none; }
+}
 .scene-caption, .camera-switch {
   position: absolute;
   top: 16px;

@@ -2,6 +2,7 @@ import * as T from 'three';
 import { lens, epoxyFloor } from './finish';
 import { cameraPose } from './camera';
 import { prepareScene, release, warehouseAsset } from './models';
+import { warehouseRoute } from './route';
 import { motionAt } from './motion';
 import { navigation, type SceneInput } from './navigation';
 import type { OrbitView } from './inspection';
@@ -36,7 +37,7 @@ function skylights(renderer: T.WebGLRenderer) {
   return env;
 }
 
-export async function mountWarehouse(canvas: HTMLCanvasElement, tag: HTMLElement, head: LivePlayhead, signal: AbortSignal, input: SceneInput) {
+export async function mountWarehouse(canvas: HTMLCanvasElement, tag: HTMLElement, layer: HTMLElement, head: LivePlayhead, signal: AbortSignal, input: SceneInput) {
   const root = await warehouseAsset();
   if (signal.aborted) return;
   const animate = prepareScene(root);
@@ -66,6 +67,7 @@ export async function mountWarehouse(canvas: HTMLCanvasElement, tag: HTMLElement
   edge.position.set(1,5,-7);
   scene.add(root, sun, sun.target, sky, edge);
   const point = new T.Vector3();
+  const route = warehouseRoute(layer,camera);
   let lastTime = -1, lastWide = false, aspect = 1, width = 0, height = 0;
   let lastOrbit: OrbitView | null = null;
   const nav = navigation(canvas,root,camera,input,() => { lastTime = -1; },signal);
@@ -124,6 +126,7 @@ export async function mountWarehouse(canvas: HTMLCanvasElement, tag: HTMLElement
     finish.render(scene,distance,overview || !!orbit);
     tag.style.visibility = wide && !orbit ? 'visible' : 'hidden';
     if (wide && !orbit) {
+      route(f,width,height);
       point.set(f.x, f.loaded ? 4.6 : f.y+1.94, f.z).project(camera);
       const x = Math.min(width-53,Math.max(53,(point.x+1)*width*.5));
       const y = Math.max(49,(1-point.y)*height*.5 - 10);

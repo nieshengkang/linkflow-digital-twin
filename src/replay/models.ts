@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { equipmentSignals } from './signals';
+import { rackPlates } from './rackPlates';
 import { rigAt } from './rig';
 import { agvPath, sortingGateX, type Frame } from './motion';
 
@@ -66,6 +68,7 @@ export function prepareScene(root: T.Group) {
     return part;
   };
   const parcel = find('Parcel'), robot = find('Robot'), lorry = find('Lorry');
+  const signals = equipmentSignals(root);
   const wheels = [0, 1, 2, 3].map(i => find('Wheel' + i));
   const parts = new Map<string, T.Object3D>();
   const occlusion = contactTexture();
@@ -88,10 +91,11 @@ export function prepareScene(root: T.Group) {
   shadow(root, -9.6, 0, 24, 2.95, .14);
   const foot = shadow(parcel, 0, 0, 2.49, 1.99, .75);
   foot.position.y = .008;
-  for (const [name, title] of [['AisleA','A  /  01'], ['BayB','B  /  02'], ['AisleC','C  /  03']]) {
+  const plates = [['AisleA','A  /  01'], ['BayB','B  /  02'], ['AisleC','C  /  03']].map(([name,title]) => {
     const label = decal(find(name), title, [0,5.46,.91], 1.41, .386, '#0f52a0', '#fff');
     label.userData.rackLabel = true;
-  }
+    return rackPlates(find(name));
+  });
   decal(root, '02', [-1.89, .913, 2.531], .322, .158, '#1c4275', '#fff');
   decal(root, '出口   02', [19, 5.397, 2.59], 1.55, .48, '#006454', '#fff');
   for (const x of [3.65, 9.29, 14.93]) {
@@ -133,6 +137,8 @@ export function prepareScene(root: T.Group) {
   lorry.add(cargoLight);
 
   return (f: Frame) => {
+    signals(f);
+    for (const update of plates) update(f.onRack);
     for (const [name, pose] of Object.entries(rigAt(f))) {
       const part = parts.get(name) ?? find(name);
       if (!parts.has(name)) parts.set(name, part);
