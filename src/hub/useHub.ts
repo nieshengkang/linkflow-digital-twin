@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { duration, initialTime, jobs } from './plan';
 import { snapshotAt } from './snapshot';
 import type { Destination } from '../data/operations';
+import type { StationId } from './equipment';
 
-export type HubView = 'all' | 'storage' | 'intake' | 'shipping';
-export type HubTarget = Destination | {view:'intake'; id:string; position?:undefined};
+export type HubView = 'all' | 'reserve' | 'storage' | 'intake' | 'staging' | 'shipping';
+export type HubTarget = Destination | {view:'intake'; id:string; position?:undefined}
+  | {view:'equipment'; id:StationId; position?:undefined};
 export type CameraState = {eye:[number,number,number]; aim:[number,number,number]};
 
 export function useHub(blocked:boolean) {

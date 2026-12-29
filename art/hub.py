@@ -5,7 +5,11 @@ sys.dont_write_bytecode = True
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from machines import carton, robot, lorry, conveyors
 from facility import *
-from preview import studio
+from preview import studio, light
+from extension import services, refrigerated_store, inspection_bay
+from highbay import high_bay
+from packing import packing_area
+from staging import staging_area
 
 plan = json.loads(subprocess.check_output([
     'node','--experimental-strip-types',str(ROOT/'art'/'hub_frames.mjs')
@@ -39,20 +43,40 @@ def fleet(n):
     for k in range(4):
         instance('Wheel0','Wheel'+str(n)+'_'+str(k),(0,0,0),b)
     cover = Part('Canvas'+str(n),b)
-    cover.box(blue,-3.24,0,0,6.48,.107,2.377,.02)
+    skin = white if n == 2 else blue
+    cover.box(skin,-3.24,0,0,6.48,.107,2.377,.02)
     for j in range(29):
-        cover.box(sky,-.114-j*.223,.052,0,.042,.029,2.29)
+        cover.box(steel if n==2 else sky,-.114-j*.223,.052,0,.042,.029,2.29)
     cover.finish()
     # Hinged side wall remains an independent object for the browser cutaway.
     side = Part('Side'+str(n),b)
     side.box(blue, 3.237,3.561,1.151,6.471,.123,.112)
-    side.box(blue,3.24,2.472,1.139,6.175,2.134,.064,.016)
-    for k in range(27):
-        side.box(blue,.31+k*.224,2.47,1.183,.092,2.04,.069,.015)
+    side.box(skin,3.24,2.472,1.139,6.175,2.134,.064,.016)
+    if n == 2:
+        # Insulated flat panels and a cab-end refrigeration module on lane 02.
+        for k in range(5):
+            side.box(steel,1.12+k*1.066,2.47,1.173,.025,2.043,.016)
+        for y,c,h in [(1.603,navy,.229),(1.796,sky,.078),(3.366,blue,.125)]:
+            side.box(c,3.24,y,1.192,6.172,h,.036)
+        cooler=Part('Cooler',b)
+        cooler.box(white,6.61,3.449,0,.52,.564,1.774,.087)
+        cooler.box(iron,6.871,3.471,0,.021,.317,1.378)
+        for j in range(6):
+            cooler.box(steel,6.892,3.345+.05*j,0,.045,.019,1.337)
+        cooler.finish()
+    else:
+        for k in range(27):
+            side.box(blue,.31+k*.224,2.47,1.183,.092,2.04,.069,.015)
     side.finish()
-    lettering('LINKFLOW','Side'+str(n),(3.233,2.51,1.222),3.216,.415,paint)
+    if n==2:
+        lettering('LINKFLOW    /    COLD','Side2',(3.233,2.51,1.222),3.964,.358,navy)
+    else:
+        lettering('LINKFLOW','Side'+str(n),(3.233,2.51,1.222),3.216,.415,paint)
     lettering('TRK-0'+str(n),b,(7.074,1.59,1.153),.526,.111)
-    gantry(n,plan['docks'][n-1])
+    if n==3:
+        inspection_bay(plan['docks'][2])
+    else:
+        gantry(n,plan['docks'][n-1])
 
 
 def shipments():
@@ -98,7 +122,12 @@ def pose(key,value,previous=None):
 
 prototypes=list(nodes)
 building_shell(plan['docks'])
+services()
+refrigerated_store()
+high_bay()
 intake()
+packing_area()
+staging_area()
 for i in range(1,4):
     fleet(i)
 shipments()
@@ -112,12 +141,16 @@ bpy.ops.export_scene.gltf(filepath=str(OUT/'hub.glb'),export_format='GLB',
                          export_cameras=False,export_lights=False)
 
 studio()
-scene.camera=make_node('Overview',None,(17,28,43),bpy.data.cameras.new('Overview'))
-scene.camera.rotation_euler=(Vector(coord((.5,1,0)))-scene.camera.location).to_track_quat('-Z','Y').to_euler()
+for i,x in enumerate((-17,-7,3,15,24)):
+    light('High bay %02d'%i,(x,16.4,-17.2),2400,8.5,(.95,.978,1.))
+    light('Packing %02d'%i,(x,8.4,12.2),1540,6.,(1.,.94,.82))
+scene.camera=make_node('Overview',None,(16.07,31.28,52.72),bpy.data.cameras.new('Overview'))
+scene.camera.rotation_euler=(Vector(coord((.75,2.3,-3)))-scene.camera.location).to_track_quat('-Z','Y').to_euler()
 scene.camera.data.lens=37
 scene.frame_end=(len(plan['samples'])-1)*plan['stride']
 scene.render.fps=plan['fps']
-for sec,title in [(0,'取货'),(10,'托盘出库'),(23,'一号月台'),(37,'二号月台'),(41,'B 区取货'),(58,'补装'),(70,'发运')]:
+for sec,title in [(0,'取货'),(8,'堆垛机换层'),(10,'托盘出库'),(13,'P-01 分流'),(16,'P-02 分流'),
+                  (23,'一号月台'),(37,'二号月台'),(41,'B 区取货'),(58,'补装'),(70,'发运')]:
     scene.timeline_markers.new(title,frame=sec*scene.render.fps+1)
 for i,sample in enumerate(plan['samples']):
     for key,value in sample.items():

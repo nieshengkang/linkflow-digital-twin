@@ -73,8 +73,8 @@
 .hub-field [data-marker="1"] {--accent:#007661}
 .hub-field [data-marker="2"] {--accent:#7940d3}
 .hub-field .hub-pin[data-marker] {border-color:var(--accent)}
-.hub-pin[data-marker]::before {height:var(--stem,14px);background:var(--accent);width:1px}
-.hub-pin[data-marker]::after {top:calc(100% + var(--stem,14px))}
+.hub-pin:is([data-marker],.pin-intake)::before {height:var(--stem,14px);background:var(--accent);width:1px}
+.hub-pin:is([data-marker],.pin-intake)::after {top:calc(100% + var(--stem,14px))}
 .hub-watch {padding:11px 12px 9px 16px;border-bottom:1px solid #dbe4f2;position:relative}
 .hub-watch::before {content:"";position:absolute;inset:12px auto 12px 7px;width:3px;background:var(--accent);border-radius:4px}
 .hub-watch>div {display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -91,7 +91,11 @@
 .hub-cameras i {height:15px;border-left:1px solid #d4e0ee;margin:0 2px}
 .hub-cameras button,.hub-zoom button,.hub-info header button {height:28px;min-width:28px;padding:0 7px;color:#314767;border-radius:8px}
 .hub-cameras button[aria-pressed=true],.hub-zoom button:hover,.hub-info header button:hover,.hub-cameras button:hover {color:#1457ec;background:#e5efff}
-.hub-cameras button[aria-pressed=true]:nth-child(-n+4) {color:white;background:#2463eb}
+.hub-cameras .hub-mode[aria-pressed=true] {color:white;background:#2463eb}
+.hub-field .pin-equipment {--accent:#176478}
+@container (max-width:835px) {
+  .hub-cameras .hub-mode svg {display:none}
+}
 .hub-key {position:absolute;top:61px;left:13px;gap:5px;font-size:11px;padding:5px 10px;border-radius:6px}
 .hub-key i {width:9px;height:9px;border-radius:3px;background:#116afa}
 .hub-key i+i {margin-left:6px;background:#f49314}
@@ -147,7 +151,6 @@
 }
 @container (max-width:760px){
   .hub-cameras button {padding:0 5px}
-  .hub-cameras button:nth-child(-n+4) svg {display:none}
   .hub-field .hub-pin small {display:none}
   .hub-info {width:238px}
   .hub-time small {display:none}

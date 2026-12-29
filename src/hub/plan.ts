@@ -105,15 +105,33 @@ export const intakeIndex = (id:string) => Number(id.slice(3))-1;
 const loopLength=2*(14+Math.PI*1.48);
 export const beltSpeed=loopLength/32;
 const progress=(i:number,t:number)=>(i/intakeCount+t/32)%1;
+// The two checked parcels transfer laterally on pop-up belts. A second carton
+// ahead of each one is already on the spur when the demonstration starts.
+export const spurs = [{x:-15.5,index:5}, {x:-6,index:1}].map(({x,index},i)=>({
+  x, index, name:'P-0'+(i+1),
+  turn:(loopLength/2-3.5-x)/beltSpeed-index*32/intakeCount,
+}));
+const assignedSpur = (i:number) => spurs.find(line=>line.index===i);
+export const spurSeconds=2.8;
 export function intakeScan(i:number,t:number) {
+  const spur=assignedSpur(i);
+  if(spur && t>=spur.turn) return {active:-1, next:null, seconds:null, spur};
   const pos=progress(i,t)*loopLength;
   const offsets=[readers[0][0]+17.5,loopLength/2-3.5-readers[1][0]];
   const distance=offsets.map(at=>(at-pos+loopLength)%loopLength);
   const active=distance.findIndex(d=>Math.min(d,loopLength-d)<.57);
-  const next=distance[0]<distance[1]?0:1;
-  return {active,next,seconds:distance[next]/beltSpeed};
+  // Once a beam is active it is the current scan, never the next one.
+  const next=active>=0 ? 1-active : distance[0]<distance[1]?0:1;
+  const seconds=distance[next]/beltSpeed;
+  if(spur && t+seconds>=spur.turn) return {active,next:null,seconds:null,spur};
+  return {active,next,seconds,spur};
 }
 export function tote(i: number, t: number): Pose {
+  const spur=assignedSpur(i);
+  if(spur && t>=spur.turn) {
+    const z=mix(8.03,10.52,move(t,spur.turn,spur.turn+spurSeconds));
+    return {p:[spur.x,1.05,z],yaw:Math.PI};
+  }
   const straight=14, r=1.48, bend=Math.PI*r;
   const s=progress(i,t)*loopLength;
   const back = s>=straight+bend;
@@ -121,6 +139,22 @@ export function tote(i: number, t: number): Pose {
   const sign=back?-1:1, phi=Math.max(0,(u-straight)/r);
   return { p:[-10.5+sign*(u<=straight?u-7:7+r*Math.sin(phi)),1.05,6.55-sign*r*Math.cos(phi)],
     yaw: (back ? Math.PI : 0)-phi };
+}
+
+// Two independent rail cranes. Each stop is [seconds, depth index, tier],
+// both indices zero based. Dwell at the stops before accelerating again.
+const stackerStops = [
+  [[0,1,4],[8,6,1],[17,0,5],[24,4,6],[35,0,0],[44,1,4]],
+  [[0,5,2],[10,0,6],[19,4,1],[26,6,4],[34,0,2],[44,5,2]],
+];
+export function stackerAt(index:number,t:number) {
+  const stops=stackerStops[index], at=t%44;
+  const end=stops.findIndex(stop=>stop[0]>at);
+  const [start,col,tier]=stops[end-1], [finish,dest,level]=stops[end];
+  const depth=mix(col,dest,move(at,start,finish-1.35));
+  const lift=mix(tier,level,move(at,start+.6,finish-.9));
+  return {x:index===0?-12.75:.75, z:-14.8-depth*1.7, y:.62+lift*1.63,
+    stopped:at>=finish-.9, targetLevel:level+1};
 }
 
 export function posesAt(t: number) {
@@ -131,6 +165,15 @@ export function posesAt(t: number) {
     for (let k=0;k<4;k++) poses['Wheel'+n+'_'+k]={p:[[1.274,2.394,5.888,8.146][k],.503,0],roll:-offset/.503};
     const roof = i===2 ? 1 : move(t,departures[i]-3.5,departures[i]-.6);
     poses['Canvas'+n]={p:[6.48,3.62,0],scale:[Math.max(.018,roof),1,1]};
+    // The third lane inspects a preloaded vehicle, with no moving crane.
+    if(i===2) continue;
+    const machine=stackerAt(i,t);
+    poses['Stacker'+n]={p:[machine.x,0,machine.z]};
+    poses['Carriage'+n]={p:[0,machine.y,0]};
+    const elapsed=t-spurs[i].turn;
+    const raised=move(elapsed,-.26,0)-move(elapsed,1.51,1.77);
+    poses['Transfer'+n]={p:[0,.985+.065*raised,8.03]};
+    poses['PackLoad'+n]={p:[spurs[i].x,1.05,mix(10.5,11.9,move(t,3+4*i,6+4*i))]};
     const job=jobs.find(j => j.lane===i && t>=j.dock && t<j.dock+14);
     const [x,y,z]=job ? hoist(job,t) : [transferX,4.02,docks[i]];
     poses['Crane'+n]={p:[x,0,docks[i]]};

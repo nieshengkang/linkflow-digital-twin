@@ -9,13 +9,17 @@ import { AGV_UNITS, BOX_CATALOG, RACK_ZONES, TRUCK_UNITS } from '../data/mockDat
 import { bayPoint, carrier, cargoPoint, docks, jobs, jobFor, posesAt, rackCentres, rackZ, slotPoint, travel, truckLane, type Point } from './plan';
 import { intakeCount, intakeId, intakeIndex, intakeScan, readers, tote } from './plan';
 import type { Hub, HubView, HubTarget } from './useHub';
+import { equipment, stationPoint, type StationId } from './equipment';
+import { combineFinishes } from './surfaces';
 
 let asset:Promise<T.Group>|undefined;
 const rackNames=['AisleA','BayB','AisleC'];
 const presets: Record<HubView,{centre:Point; direction:Point; width:number; height:number}> = {
-  all:{centre:[2.95,1.18,.4],direction:[.235,.65,1],width:51,height:24.6},
+  all:{centre:[.75,2.3,-3],direction:[.275,.52,1],width:53,height:35.4},
+  reserve:{centre:[-5.93,5.94,-18.55],direction:[.28,.54,1],width:36,height:20.3},
   storage:{centre:[-4.4,2.28,-8.5],direction:[.06,.26,1],width:30.7,height:10.3},
-  intake:{centre:[-10.48,1.21,6.4],direction:[.39,.57,1],width:20.5,height:10.5},
+  intake:{centre:[-10.48,1.04,9.3],direction:[.23,.79,1],width:22,height:11.6},
+  staging:{centre:[4.38,1.18,11.8],direction:[.29,.54,1],width:15.8,height:8.6},
   shipping:{centre:[15.76,1.96,1.66],direction:[.69,1.39,1],width:26,height:21.8},
 };
 function same(a:HubTarget|null,b:HubTarget|null) {
@@ -24,6 +28,7 @@ function same(a:HubTarget|null,b:HubTarget|null) {
 
 function centre(target:HubTarget,t:number):Point {
   const {id,view,position}=target;
+  if(view==='equipment') return stationPoint(id,t);
   if(view==='intake') return tote(intakeIndex(id),t).p;
   if(view==='truck') {
     const lane=truckLane(id);
@@ -56,7 +61,7 @@ function batchParts(root:T.Group,meshes:T.Mesh[]) {
   }
   const batches:{list:T.Mesh[];instances:T.InstancedMesh}[]=[];
   for(const list of buckets.values()) {
-    if(list.length<3) continue;
+    if(list.length<2) continue;
     const first=list[0];
     const instances=new T.InstancedMesh(first.geometry,first.material,list.length);
     instances.frustumCulled=false;
@@ -72,7 +77,9 @@ function batchParts(root:T.Group,meshes:T.Mesh[]) {
       for(const {list,instances} of batches) {
         let count=0;
         for(const mesh of list) {
-          if(mesh.visible && mesh.parent?.visible) instances.setMatrixAt(count++,mesh.matrixWorld);
+          let parent:T.Object3D|null=mesh;
+          while(parent && parent.visible) parent=parent.parent;
+          if(!parent) instances.setMatrixAt(count++,mesh.matrixWorld);
         }
         instances.count=count;
         instances.instanceMatrix.needsUpdate=true;
@@ -84,7 +91,7 @@ function batchParts(root:T.Group,meshes:T.Mesh[]) {
 
 export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HTMLElement,
   ref:{current:Hub},signal:AbortSignal) {
-  asset ??= new GLTFLoader().loadAsync('/assets/replay/hub.glb').then(file=>file.scene)
+  asset ??= new GLTFLoader().loadAsync('/assets/replay/hub.glb').then(combineFinishes)
     .catch(error=>{asset=undefined;throw error;});
   const root=(await asset).clone(true);
   if (signal.aborted) return;
@@ -96,7 +103,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     solids.push(o);
     o.castShadow=true;
     o.receiveShadow=true;
-    if (o.material.map) o.material.map.anisotropy=8;
+    if (o.material.map && !o.material.map.isDataTexture) o.material.map.anisotropy=8;
   });
   const get=(key:string)=>{
     const part=parts.get(key);
@@ -108,6 +115,9 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
   const destination=(node:T.Object3D,d:HubTarget)=>node.traverse(o=>{if(o instanceof T.Mesh) targets.set(o,d);});
   for(const box of BOX_CATALOG) destination(get(box.code),{view:'box',id:box.id});
   for(let i=0;i<intakeCount;i++) destination(get('Tote'+i),{view:'intake',id:intakeId(i)});
+  for(const id of Object.keys(equipment) as StationId[]) {
+    for (const name of equipment[id].nodes) destination(get(name),{view:'equipment',id});
+  }
   const contact=contactTexture();
   const plane=new T.PlaneGeometry(1,1);
   function shade(parent:T.Object3D,x:number,z:number,w:number,h:number,opacity:number,y=.024) {
@@ -159,6 +169,12 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     }
   }
   shade(root,-10.5,6.55,25.4,8.74,.23);
+  for (let i=0;i<7;i++) shade(root,-19.5+i*4.5,-19.9,4.29,16.2,.47);
+  for (const x of [-17.45,-4.05]) shade(root,x,11.92,3.8,3.91,.31);
+  for (const x of [-11.26,-9.93]) shade(root,x,10.98,1.86,1.61,.43);
+  shade(root,1.7,12.2,9,6.3,.31);
+  shade(root,8.27,12.14,5.1,3.37,.62);
+  shade(root,19.5,-19.4,24,18.96,.42);
   const scans=readers.map(([x,z])=>{
     const beam=new T.Mesh(new T.BoxGeometry(.035,1.41,1.334),new T.MeshBasicMaterial({
       color:0x00eeff,transparent:true,opacity:.53,blending:T.AdditiveBlending,depthWrite:false}));
@@ -286,7 +302,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     lastHover=performance.now();
     const item=hit(e.clientX,e.clientY);
     if(!item) {clear();return;}
-    tip.textContent=item.position||item.id.toUpperCase();
+    tip.textContent=item.view==='equipment'?equipment[item.id].name:item.position||item.id.toUpperCase();
     tip.hidden=false;
     tip.style.transform='translate('+Math.min(w-107,e.offsetX+12)+'px,'+Math.max(5,e.offsetY-37)+'px)';
     canvas.dataset.pick='';
@@ -338,19 +354,26 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
         if(!el.hidden) el.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px) translate(-50%,-100%)';
         continue;
       }
-      const target={id:id!,view:view as HubTarget['view']};
-      const v=centre(target,t);
-      world.set(...v);
-      world.y+=target.view==='rack'?3.72:target.view==='truck'?2.29:1.12;
+      const target={id,view} as HubTarget;
+      if(target.view==='equipment' && target.id==='buffer') {
+        // The centre of the staging area is open. Anchor the pin on the blue bins.
+        get('BufferLoadC').getWorldPosition(world);
+        world.y+=.81;
+      } else {
+        world.set(...centre(target,t));
+        world.y+=target.view==='rack'?3.72:target.view==='truck'?2.29:target.view==='intake'?.78:
+          target.view==='equipment'?equipment[target.id].size[1]*.5+.1:1.12;
+      }
       world.project(camera);
       const x=(world.x+1)*.5*w, originalY=(1-world.y)*.5*h;
       let y=originalY;
       const overlaps=()=>occupied.some(([a,b])=>Math.abs(a-x)<132 && Math.abs(b-y)<(group?31:48));
-      if(group) {
-        while(overlaps()) y-=33;
+      if(group || view==='intake') {
+        const step=group ? 33 : 49;
+        while(overlaps()) y-=step;
         if(y<99) {
           y=originalY;
-          while(overlaps()) y+=33;
+          while(overlaps()) y+=step;
         }
         el.style.setProperty('--stem',Math.max(5,originalY-y+14)+'px');
       } else el.style.removeProperty('--stem');
@@ -397,7 +420,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
       // Cut away neighbouring gantries in a dock close-up. A second lane's
       // uprights otherwise pass between the camera and the handoff point.
       get('Track'+(i+1)).visible=!close;
-      for (const part of ['Crane','Trolley','Winch','Grip']) {
+      if(i<2) for (const part of ['Crane','Trolley','Winch','Grip']) {
         get(part+(i+1)).visible=!close || i===dockLane;
       }
       robots[i].material.color.set(carrier(jobs[i],t).carrying?0x00a3ff:0x04cca0);
@@ -429,9 +452,12 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     if(selected) {
       const rack=selected.view==='rack', truck=selected.view==='truck';
       const wide=(rack||truck)&&!selected.position;
+      const station=selected.view==='equipment'?equipment[selected.id]:undefined;
+      const crane=selected.view==='equipment' && selected.id.startsWith('sc-');
       centrePt.set(...centre(selected,t));
-      if(!wide) centrePt.y+=rack?.8:selected.view==='agv'?.15:.44;
-      if(rack) extent.set(wide?8.85:2.02,wide?5.5:1.58,1.86);
+      if(!wide && !station) centrePt.y+=rack?.8:selected.view==='agv'?.15:.44;
+      if(station) extent.set(...station.size);
+      else if(rack) extent.set(wide?8.85:2.02,wide?5.5:1.58,1.86);
       else if(truck && wide) extent.set(11.68,3.78,3.38);
       else if(selected.view==='agv') extent.set(2.23,1.4,1.86);
       else extent.set(1.26,.976,.909);
@@ -447,6 +473,11 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
             * (1-T.MathUtils.smoothstep(t,lift.loaded+1,lift.loaded+5)) : 0;
           camera.position.set(.47-.39*nearBay-.26*bed-1.39*lifting,.55-.42*nearBay+bed*(1.36-.34*lifting),1)
             .setLength(wide?(truck?30:20):9.8-3.03*nearBay);
+          if(station) {
+            // Stay inside the aisle as the lift comes down behind A/B/C.
+            const distance=crane ? Math.min(station.distance,-10.2-centrePt.z) : station.distance;
+            camera.position.set(crane?.035:.28,crane?.21:.56,1).setLength(distance);
+          }
         } else camera.position.sub(aim);
         aim.copy(centrePt);
         camera.position.add(aim);
@@ -457,7 +488,9 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     const dist=camera.position.distanceTo(aim);
     camera.lookAt(aim);
     camera.updateProjectionMatrix();
-    get('Facade').visible=camera.position.z>-10.44;
+    get('Facade').visible=camera.position.z>-28.95;
+    get('RoofTruss').visible=camera.position.z>-26.6;
+    get('FireMain').visible=camera.position.x>-22.58;
     get('WestWall').visible=camera.position.x>-22.58;
     fog.near=dist+3;fog.far=dist+49;
     const half=dist>33?32:Math.max(9,dist*.82);

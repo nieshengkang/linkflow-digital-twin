@@ -13,7 +13,7 @@ slate = mat('Steel blue', '547199', .41, .51)
 def building_shell(docks):
     m = Part('Floor')
     m.box(floor, 3, -.105, 0, 129, .206, 115)
-    for z in range(-15, 29, 3):
+    for z in range(-30, 29, 3):
         m.box(mortar, 3, .0, z, 89, .002, .014)
     for x in range(-32, 48, 3):
         m.box(mortar, x, .0, 0, .014, .002, 51)
@@ -40,9 +40,22 @@ def building_shell(docks):
             m.box(amber, x, .014, -6.53+i*.61, .051, .004, .31)
     for s in sides:
         m.box(white, -10.5,.01,6.55+s*3.05,19.58,.005,.072)
-    m.box(safety, -5.97,.012,10.57,33.3,.009,1.239)
+    m.box(safety, -5.97,.012,15.83,33.3,.009,1.239)
     for s in sides:
-        m.box(white, -5.97,.02,10.57+s*.59,33.25,.004,.048)
+        m.box(white, -5.97,.02,15.83+s*.59,33.25,.004,.048)
+    # Turn the pedestrian lane away from the forklift and truck apron.
+    m.box(safety,10.055,.012,23.22,1.25,.009,13.55)
+    for s in sides:
+        m.box(white,10.055+.59*s,.02,23.22,.048,.004,13.55)
+    for x in (-20.5,-14.2,-7.9,-1.6,4.7):
+        for s in sides:
+            tip=x+.79*s
+            m.box(stripe,x+.487*s,.023,15.83,.648,.005,.101)
+            for sign in sides:
+                m.strut(stripe,(tip,.024,15.83),(tip-.287*s,.024,15.83+.261*sign),.006,.101)
+    for x in (-17.48,-3.99):
+        for i in range(4):
+            m.box(stripe,x,.018,13.71+i*.397,1.28,.009,.184)
     for x in (-10.5,.35,3.3):
         z = -4.15 if x < 0 else 7.05
         for s in sides:
@@ -50,7 +63,7 @@ def building_shell(docks):
             m.box(amber, x+1.19*s, .017, z, .08,.011,2.23)
     m.finish()
 
-    m = Part('Facade')
+    m = Part('Facade', location=(0,0,-18.48))
     for i in range(23):
         x = -30+i*3.6
         m.box(wall,x,5.58,-11.32,3.587,11.16,.3)
@@ -85,21 +98,32 @@ def building_shell(docks):
     m.box(white,7.85,10.34,-9.51,82,.3,.341)
     for j in range(15):
         m.box(lamp,-27+j*5.38,10.15,-9.51,4.59,.101,.256)
-    m.finish()
+    # High clearance at the automated reserve, with glazing above the top tier.
+    m.finish().scale.z = 1.48
     side = Part('WestWall')
-    side.box(wall,-23.12,5.31,1.1,.25,10.62,24.7)
-    for j in range(6):
-        side.box(glazing,-22.964,6.77,-9.1+j*4.12,.22,3.22,3.68)
-        side.box(white,-22.82,4.905,-11+j*4.12,.37,9.81,.29)
-        side.box(blue,-22.833,.58,-9.15+j*4.12,.25,1.17,4.09)
+    side.box(wall,-23.12,8.24,-6.85,.25,16.48,46)
+    for j in range(11):
+        z = -27.69+j*4.18
+        for height in (6.9,12.59):
+            side.box(glazing,-22.964,height,z,.22,3.22,3.88)
+            for delta in (-.93,0,.93):
+                side.box(white,-22.81,height,z+delta,.11,3.22,.066)
+            side.box(steel,-22.81,height,z,.11,.06,3.88)
+        side.box(white,-22.82,8.2,z-2.06,.37,16.4,.29)
+        side.box(blue,-22.833,.58,z,.25,1.17,4.12)
+        side.box(amber,-22.68,.71,z-2.06,.47,1.42,.36)
+        side.box(iron,-22.665,.92,z-2.06,.49,.24,.37)
     side.finish()
     guard = Part('Guards')
-    for x in (-20.8,-18.4,-14.8,-11.21,-7.62,-4.03,-.44,5.32,8.95):
-        guard.cyl(amber,x,.53,9.46,.057,1.06)
-        guard.box(iron,x,.051,9.46,.245,.1,.215)
-    for h in (.543,1.033):
-        guard.cyl(amber,-10.62,h,9.46,.041,20.34,'x')
-        guard.cyl(amber,7.12,h,9.46,.041,3.67,'x')
+    # Keep the two spurs and the charger mouths clear.
+    for start, end in [(-20.8,-16.4),(-14.6,-6.9),(-5.1,-1.62), (5.32,8.95)]:
+        n = math.ceil((end-start)/2.85)
+        for i in range(n+1):
+            x = start + (end-start)*i/n
+            guard.cyl(amber,x,.53,9.46,.057,1.06)
+            guard.box(iron,x,.051,9.46,.245,.1,.215)
+        for h in (.543,1.033):
+            guard.cyl(amber,(start+end)*.5,h,9.46,.041,end-start,'x')
     for x in (.35,3.3):
         guard.box(navy,x,.73,8.617,1.15,1.475,.52,.07)
         guard.box(white,x,.954,8.52,1.157,1.08,.51,.036)
@@ -170,15 +194,21 @@ def gantry(n,z):
 
 def intake():
     belt=Part('Loop')
+    # Replace three rollers per junction with transverse pop-up belts.
+    transfers = (13,76)
     for side in sides:
         for i in range(93):
             x=-17.5+i*14/92
             z=6.55+side*1.48
+            if side==1 and any(i-centre in (-2,0,2) for centre in transfers):
+                continue
             belt.cyl(chrome,x,.974,z,.076,1.57,'z',12)
         for s in sides:
             zz=z+s*.815
-            belt.box(blue,-10.5,.826,zz,14,.275,.113,.018)
-            belt.box(steel,-10.5,.966,zz,14,.052,.113)
+            spans = [(-17.5,-16.2),(-14.8,-6.7),(-5.3,-3.5)] if side==s==1 else [(-17.5,-3.5)]
+            for left,right in spans:
+                belt.box(blue,(left+right)/2,.826,zz,right-left,.275,.113,.018)
+                belt.box(steel,(left+right)/2,.966,zz,right-left,.052,.113)
             for i in range(9):
                 xx=-17.5+i*1.75
                 belt.box(blue,xx,.373,zz,.118,.736,.107)
