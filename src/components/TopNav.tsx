@@ -71,10 +71,10 @@ export function TopNav({
           onClick={onSearch} title="全局搜索 (Ctrl + K)">
           <Search size={15} /><span>全局搜索</span><kbd>Ctrl K</kbd>
         </button>
-        <button type="button" aria-haspopup="dialog" className={'nav-issues' + (issueCount ? ' has-issues' : '')}
+        {!replay && <button type="button" aria-haspopup="dialog" className={'nav-issues' + (issueCount ? ' has-issues' : '')}
           aria-label={'异常中心，' + issueCount + ' 项待跟进'} onClick={onIssues}>
           <Bell size={15} /><span>异常</span><b>{issueCount}</b>
-        </button>
+        </button>}
         <span className="demo-pill" title="时间与数据按模拟作业进度同步">
           <span className={`demo-dot ${paused ? 'paused' : ''}`} />
           <span className="demo-prefix">DEMO · </span>{replay ? '历史回放' : '全仓仿真'}

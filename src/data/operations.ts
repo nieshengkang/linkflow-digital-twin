@@ -70,15 +70,41 @@ export const ISSUE_DEFINITIONS: IssueDefinition[] = [
 
 export type Issue = IssueDefinition & { stage: IssueStage; since: number; updated: number };
 export type IssueTab = 'active' | 'closed';
+type Decision = { issueId: string; stage: IssueStage } | { task: string; done: boolean };
+interface RecordedDecision {
+  seq: number;
+  event: ActivityEvent & { at: number };
+  decision: Decision;
+}
 export interface Operations {
   started: number;
   checks: Record<string, boolean>;
   updates: Record<string, { stage: IssueStage; at: number }>;
   events: ActivityEvent[];
   seq: number;
+  history?: readonly RecordedDecision[];
 }
 export const initialOperations = (now: number): Operations =>
-  ({ started: now, checks: {}, updates: {}, events: [], seq: 0 });
+  ({ started: now, checks: {}, updates: {}, events: [], seq: 0, history: [] });
+
+// History is newest first. A seek changes the visible state, never the underlying
+// decisions or their sequence numbers, so editing in the past preserves later work.
+export function operationsAt(state: Operations, at: number): Operations {
+  if (!state.history?.length) return state;
+  const checks: Operations['checks'] = {};
+  const updates: Operations['updates'] = {};
+  const events: ActivityEvent[] = [];
+  for (const { decision, event } of state.history) {
+    if (event.at > at) continue;
+    if ('issueId' in decision) {
+      updates[decision.issueId] ??= { stage: decision.stage, at: event.at };
+    } else {
+      checks[decision.task] ??= decision.done;
+    }
+    events.push(event);
+  }
+  return { ...state, checks, updates, events };
+}
 
 export function issuesFor(state: Operations): Issue[] {
   return ISSUE_DEFINITIONS.map(issue => {
@@ -96,21 +122,26 @@ export function taskChecks(state: Operations) {
   return checks;
 }
 
-function record(state: Operations, at: number, event: Pick<ActivityEvent, 'title' | 'detail' | 'issueId' | 'targetId' | 'targetView'>) {
-  const entry: ActivityEvent = {
+function record(state: Operations, at: number, decision: Decision,
+  event: Pick<ActivityEvent, 'title' | 'detail' | 'targetId' | 'targetView'>): Operations {
+  const entry: RecordedDecision['event'] = {
     ...event, id: 'operation-' + state.seq, at,
-    kind: event.issueId ? 'issue' : 'truck',
+    ...('issueId' in decision ? { kind: 'issue', issueId: decision.issueId } : { kind: 'truck' }),
     time: new Date(at).toTimeString().slice(0, 8),
   };
-  return { ...state, seq: state.seq + 1, events: [entry, ...state.events].slice(0, 12) };
+  const history = [...(state.history ?? []), { seq: state.seq, event: entry, decision }];
+  history.sort((a, b) => b.event.at - a.event.at || b.seq - a.seq);
+  // The original API exposes the last twelve edits in input order. The projected
+  // history above is complete, even when unrelated edits have displaced this one.
+  return { ...state, history, seq: state.seq + 1, events: [entry, ...state.events].slice(0, 12) };
 }
 
 export function setIssue(state: Operations, id: string, stage: IssueStage, at: number): Operations {
   const issue = ISSUE_DEFINITIONS.find(item => item.id === id);
-  if (!issue || (state.updates[id]?.stage ?? 'pending') === stage) return state;
+  if (!issue || (operationsAt(state, at).updates[id]?.stage ?? 'pending') === stage) return state;
   const status = stage === 'closed' ? issue.result : stage === 'working' ? '开始处理' : '重新打开';
-  return record({ ...state, updates: { ...state.updates, [id]: { stage, at } } }, at, {
-    issueId: id, title: issue.targets[0].label.split(' · ')[0] + ' · ' + status, detail: issue.title,
+  return record({ ...state, updates: { ...state.updates, [id]: { stage, at } } }, at, { issueId: id, stage }, {
+    title: issue.targets[0].label.split(' · ')[0] + ' · ' + status, detail: issue.title,
   });
 }
 
@@ -120,8 +151,8 @@ export function checkTask(state: Operations, key: string, done: boolean, at: num
   const [truckId, taskId] = key.split('/');
   const truck = TRUCK_UNITS.find(t => t.id === truckId);
   const task = truck?.tasks.find(t => t.id === taskId);
-  if (!truck || !task || (state.checks[key] ?? task.done) === done) return state;
-  return record({ ...state, checks: { ...state.checks, [key]: done } }, at, {
+  if (!truck || !task || (operationsAt(state, at).checks[key] ?? task.done) === done) return state;
+  return record({ ...state, checks: { ...state.checks, [key]: done } }, at, { task: key, done }, {
     targetId: truckId, targetView: 'truck', title: truck.code + (done ? ' · 任务已完成' : ' · 任务已恢复'), detail: task.title,
   });
 }

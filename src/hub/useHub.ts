@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { duration, initialTime, jobs } from './plan';
+import { journeyEnd } from '../transit/schedule';
 import { snapshotAt } from './snapshot';
 import type { Destination } from '../data/operations';
 import type { StationId } from './equipment';
@@ -10,14 +11,14 @@ export type HubTarget = Destination | WorkTarget | {view:'intake'; id:string; po
   | {view:'equipment'; id:StationId; position?:undefined};
 export type CameraState = {eye:[number,number,number]; aim:[number,number,number]};
 
-export function useHub(blocked:boolean, initialYard?:string) {
+export function useHub(blocked:boolean, initialYard?:string, at?:number, hold=false) {
   const truck=initialYard && initialYard!=='all'?initialYard:null;
-  const start=truck ? 0 : initialTime;
+  const start=at??(truck ? 0 : initialTime);
   const [day]=useState(()=>new Date().setHours(0,0,0,0));
   const head=useRef(start);
   const [time,setTime]=useState(start);
   const [speed,setSpeed]=useState(1);
-  const [paused,setPaused]=useState(false);
+  const [paused,setPaused]=useState(hold || at===journeyEnd);
   const [selection,select]=useState<HubTarget | null>(truck?{view:'truck',id:truck}:null);
   const [following,follow]=useState(!!truck);
   const [view,setView]=useState<HubView>(initialYard?'yard':'all');
@@ -33,10 +34,11 @@ export function useHub(blocked:boolean, initialYard?:string) {
     let last=performance.now(),id=0;
     const tick=(now:number)=>{
       const was=head.current;
-      const next=(was+Math.max(0,Math.min(now-last,180))*.001*speed)%duration;
+      const next=Math.min(journeyEnd,was+Math.max(0,Math.min(now-last,180))*.001*speed);
       last=now;
       head.current=next;
       if (Math.floor(was*5)!==Math.floor(next*5)) setTime(next);
+      if(next>=journeyEnd) {setPaused(true);return;}
       id=requestAnimationFrame(tick);
     };
     id=requestAnimationFrame(tick);
@@ -44,9 +46,17 @@ export function useHub(blocked:boolean, initialYard?:string) {
   },[speed,stopped]);
 
   function seek(next:number) {
-    head.current=Math.min(duration,Math.max(0,next));
+    head.current=Math.min(journeyEnd,Math.max(0,next));
     setTime(head.current);
     setPaused(true);
+  }
+  function replayFrom(next:number) {
+    seek(next);
+    setPaused(false);
+  }
+  function toggle() {
+    if(head.current>=journeyEnd) replayFrom(0);
+    else setPaused(p=>!p);
   }
   function pick(target:HubTarget|null,track=false) {
     select(target);
@@ -55,6 +65,7 @@ export function useHub(blocked:boolean, initialYard?:string) {
   }
   function followTruck(id:string,at?:number,play=false,position?:string) {
     if(at!==undefined) seek(at);
+    else if(head.current>duration) seek(84);
     if(play) setPaused(false);
     setComparing(false);
     setHeat(false);
@@ -62,6 +73,7 @@ export function useHub(blocked:boolean, initialYard?:string) {
     pick({view:'truck',id,position},true);
   }
   function followWork(id:WorkId,at?:number,play=false) {
+    if(at===undefined && head.current>duration) at=tasks[id].cues[0][1];
     if(at!==undefined) seek(at);
     if(play) setPaused(false);
     setComparing(false);
@@ -71,7 +83,7 @@ export function useHub(blocked:boolean, initialYard?:string) {
     const back=id==='PL-03' && at===tasks[id].cues.at(-1)?.[1];
     pick(back?{view:'equipment',id:'fl-01'}:{view:'work',id},true);
   }
-  return {snapshot,time,head,speed,setSpeed,stopped,paused,seek,toggle:()=>setPaused(p=>!p),
+  return {snapshot,time,head,speed,setSpeed,stopped,paused,seek,toggle,replayFrom,
     selection,pick,following,follow,followWork,followTruck,view,setView,orbit,labels,setLabels,heat,setHeat,
     comparing,setComparing,group,setGroup};
 }

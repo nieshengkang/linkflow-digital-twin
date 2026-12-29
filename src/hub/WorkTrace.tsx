@@ -13,7 +13,8 @@ const icon={reserve:Container,intake:Package,staging:Forklift};
 const ticks=Array.from({length:9},(_,i)=>Math.round(i*duration/8));
 const percent=(s:number)=>100*s/duration+'%';
 export function WorkTrace({hub,active,select,locate,orders,onBack,backTitle}:Props) {
-  const {time,snapshot:{dashboard,work}}=hub;
+  const {snapshot:{dashboard,work}}=hub;
+  const time=Math.min(hub.time,duration);
   const row=work.find(w=>w.id===active)!;
   const task=tasks[active];
   const changes=handoffs.filter(h=>h.id===active);
@@ -36,7 +37,7 @@ export function WorkTrace({hub,active,select,locate,orders,onBack,backTitle}:Pro
           <h2><Clock3 size={17}/>作业时间轴</h2>
           <span>已完成 <b>{done} / {work.length}</b></span>
           <div className="work-key"><i/>待接取<i/>搬运与加工<i/>已完成</div>
-          <button aria-label={hub.paused?'继续仿真':'暂停仿真'} onClick={hub.toggle}>
+          <button aria-label={hub.paused?'继续仿真':'暂停仿真'} onClick={()=>hub.time>=duration?hub.replayFrom(0):hub.toggle()}>
             {hub.paused?<Play size={14}/>:<Pause size={14}/>}{elapsedText(time)} / {elapsedText(duration)}</button>
         </div>
         <div className="work-grid work-scale">

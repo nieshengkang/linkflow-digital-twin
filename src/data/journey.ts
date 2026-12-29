@@ -2,6 +2,7 @@ import type { CargoBox, FlowStep, StageId } from '../types';
 
 export const stageNames: Record<StageId, string> = {
   receive: '入库', shelve: '上架', sort: '分拣', transfer: '搬运', load: '装车', dispatch: '发运',
+  transit:'在途', unload:'到站卸货', sign:'签收',
 };
 
 export const departures: Record<string, { dock: string; driver: string; destination: string; depart: string }> = {
@@ -33,6 +34,10 @@ export function stepState(step: FlowStep) {
 }
 
 export function cargoPhase(box: CargoBox) {
+  if (box.flow[8]?.done) return '已签收';
+  if (box.flow[7]?.done) return '待签收';
+  if (box.flow[7]?.current) return box.locationLabel.endsWith('卸货中')?'卸货中':'已到站';
+  if (box.flow[6]?.current) return '运输中';
   if (box.flow[5].done) return '已发运';
   if (box.flow[4].done) return '已装车';
   if (box.flow[4].current) return '装车中';
@@ -100,7 +105,7 @@ export const archive = {
   ] as FlowStep[],
 };
 
-export const traceFilters = ['全部', '在库', '分拣中', '搬运中', '装车中', '已装车', '已发运'] as const;
+export const traceFilters = ['全部', '在库', '分拣中', '搬运中', '装车中', '已装车', '已发运', '运输中', '已到站', '卸货中', '待签收', '已签收'] as const;
 export interface TraceState {
   query: string;
   phase: (typeof traceFilters)[number];

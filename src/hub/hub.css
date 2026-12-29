@@ -209,3 +209,12 @@
   .hub-field .yard-fleet button {justify-content:space-between;gap:7px}
   .hub-field .yard-fleet .yard-play {justify-content:center}
 }
+.hub-field .hub-cameras .hub-trip-button {color:#0856bd;background:#e6f1ff}
+@container (max-width:1020px) {
+  .hub-cameras .hub-mode svg {display:none}
+  .hub-cameras button {padding-inline:4px}
+}
+@container (max-width:805px) {
+  .hub-cameras {gap:0}
+  .hub-cameras button {font-size:11px;padding-inline:3px}
+}

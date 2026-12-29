@@ -1,4 +1,5 @@
-import { stageNames, stepState } from '../data/journey';
+import { useLayoutEffect, useRef } from 'react';
+import { cargoPhase, stageNames, stepState } from '../data/journey';
 import { jobFor } from '../hub/plan';
 import { IssueLink } from './IssueCenter';
 import { useSlideTransition } from '../hooks/useSlideTransition';
@@ -12,9 +13,11 @@ import {
 } from 'lucide-react';
 import type { AgvUnit, CargoBox, TruckUnit } from '../types';
 import { FEATURED_IDS } from '../data/mockData';
+import { DeliveryInfo, MapLink, roadTrip, type OpenTransport } from './DeliveryInfo';
 
 interface BoxDetailViewProps {
   onLocate?: () => void;
+  onTransport?: OpenTransport;
   onTrace: (id: string) => void;
   boxes: CargoBox[];
   trucks: TruckUnit[];
@@ -35,7 +38,7 @@ export function BoxDetailView({
   onBack,
   backTitle,
   onTrace, onOpenAgv, onOpenRack, onLocate,
-  onOpenTruck,
+  onOpenTruck, onTransport,
 }: BoxDetailViewProps) {
   const [transition, setTransition] = useSlideTransition<CargoBox>();
 
@@ -43,10 +46,17 @@ export function BoxDetailView({
   const box = boxes[currentIdx];
   const carrier = units.find(unit => unit.linkedBoxId === box.id);
   const { truckId, truckSlotLabel } = box;
-  const yard=trucks.find(t=>t.id===truckId)?.yard;
+  const truck = trucks.find(t => t.id === truckId);
+  const trip = roadTrip(truck);
+  const released = truck?.slots.find(slot => slot.boxId === box.id)?.unloaded;
   const { rackId, bayCode } = (onLocate && jobFor(box.id)?.box) || box;
   const featured = boxes.filter(b => FEATURED_IDS.includes(b.id));
   const thumbnails = FEATURED_IDS.includes(box.id) ? featured : [...featured.slice(0, 3), box];
+  const history = useRef<HTMLDivElement>(null);
+  const stage = box.flow.find(step => step.current)?.id;
+  useLayoutEffect(() => {
+    history.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' });
+  }, [box.id, stage]);
 
   const handleSwitch = (targetId: string) => {
     if (targetId === box.id) return;
@@ -57,7 +67,7 @@ export function BoxDetailView({
   };
 
   return (
-    <section className="detail-page view-enter" aria-label="货箱详情">
+    <section className="detail-page view-enter box-detail" aria-label="货箱详情">
       <div className="detail-header stagger-in">
         <div className="detail-title-group">
           <button type="button" className="back-btn" onClick={onBack} title={backTitle}>
@@ -88,7 +98,8 @@ export function BoxDetailView({
         </div>
 
         <div className="box-trace-actions">
-          {onLocate && <button className="btn-ghost hub-locate" onClick={onLocate}><MapPin size={14}/>三维定位</button>}
+          {trip ? <MapLink truck={truck} boxId={box.id} open={onTransport} />
+            : onLocate && <button type="button" className="btn-ghost hub-locate" onClick={onLocate}><MapPin size={14}/>三维定位</button>}
           <button className="btn-primary" type="button" onClick={() => onTrace(box.id)}><Route size={14} />查看全链路</button>
           <label className="box-picker">
           <span>切换货箱</span>
@@ -140,12 +151,16 @@ export function BoxDetailView({
             </div>
           </div>
 
+          {truck?.transport && (
+            <DeliveryInfo truck={truck} boxId={box.id} open={onTransport} />
+          )}
           <div className="box-thumb-strip">
             {thumbnails.map((b) => (
               <button
                 key={b.id}
                 type="button"
                 className={`box-thumb-btn ${b.id === box.id ? 'active' : ''}`}
+                aria-pressed={b.id === box.id}
                 onClick={() => handleSwitch(b.id)}
               >
                 <img src={b.image} alt={b.code} />
@@ -174,11 +189,11 @@ export function BoxDetailView({
             <div className="spec-grid">
               <div className="spec-item">
                 <div className="spec-label">关联订单编号</div>
-                <div className="spec-value tabular" style={{ fontSize: 12.5 }}>{box.orderNo}</div>
+                <div className="spec-value tabular">{box.orderNo}</div>
               </div>
               <div className="spec-item">
                 <div className="spec-label">SKU 编码</div>
-                <div className="spec-value tabular" style={{ fontSize: 12.5 }}>{box.sku}</div>
+                <div className="spec-value tabular">{box.sku}</div>
               </div>
               <div className="spec-item">
                 <div className="spec-label">装载数量</div>
@@ -203,7 +218,7 @@ export function BoxDetailView({
 
           <div className="spec-item">
             <div className="spec-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <MapPin size={11} /> 当前存放位置
+              <MapPin size={11} /> 当前位置 · {cargoPhase(box)}
             </div>
             <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 3 }}>
               {carrier && <button type="button" className="link-btn carrier-link" onClick={() => onOpenAgv(carrier.id)}>查看机器人 <ArrowUpRight size={13} /></button>}
@@ -219,8 +234,8 @@ export function BoxDetailView({
               {truckId && truckSlotLabel && (
                 <button type="button" className="relation-btn" onClick={() => onOpenTruck(truckId, truckSlotLabel)}>
                   <span>
-                    <span className="relation-label"><Truck size={13} /> 关联车辆 · {yard?.phase ?? (box.flow[5].done ? '已发运' : box.flow[4].done ? '已装车' : '预留待装')}</span>
-                    {truckId.toUpperCase()} · {truckSlotLabel}
+                    <span className="relation-label"><Truck size={13} /> 关联车辆 · {truck?.statusLabel ?? cargoPhase(box)}</span>
+                    {truckId.toUpperCase()} · {released ? '原位 ' : ''}{truckSlotLabel}
                   </span>
                   <ArrowUpRight size={15} />
                 </button>
@@ -237,23 +252,18 @@ export function BoxDetailView({
             </div>
           </div>
 
-          <div>
+          <div className="box-flow">
             <div className="panel-section-title">
               <span>流转轨迹</span>
-              <span className="card-tag">演示数据</span>
+              <span className="card-tag">已完成 {box.flow.filter(s => s.done).length} / {box.flow.length}</span>
             </div>
-            <div className="route-stepper">
+            <div className="route-stepper" ref={history}>
               {box.flow.map((step) => (
-                <div key={step.id} className="route-step">
-                  <span className={`route-dot ${step.current ? 'active' : step.done ? 'done' : ''}`} />
-                  <div style={{ lineHeight: 1.35 }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: step.done ? '#0f172a' : '#64748b' }}>
-                      {stageNames[step.id]} · {step.node}
-                    </div>
-                    <div className="tabular" style={{ fontSize: 10.5, color: '#64748b' }}>
-                      {stepState(step)}{step.time && ' ' + step.time} · {step.operator}
-                    </div>
-                  </div>
+                <div key={step.id} className="route-step" aria-current={step.current ? 'step' : undefined}>
+                  <span className={`route-dot ${step.done ? 'done' : step.current ? 'active' : ''}`} />
+                  <strong>{stageNames[step.id]}</strong>
+                  <span>{step.node}<small>{step.operator}</small></span>
+                  <time className="tabular">{stepState(step)} {step.time}</time>
                 </div>
               ))}
             </div>

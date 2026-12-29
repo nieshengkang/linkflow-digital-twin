@@ -31,6 +31,7 @@ export interface HourlyThroughputPoint {
 }
 
 export interface TruckSlot {
+  unloaded?: boolean;
   id: string;
   label: string;
   row: number; // 0 top, 1 middle, 2 bottom
@@ -73,7 +74,35 @@ export interface YardState {
   returnLoad?: {slot:string; phase:string; holder:string; unloaded:boolean; received:boolean};
 }
 
+export type TransportPhase = 'scheduled' | 'enroute' | 'arrived' | 'unloading' | 'checking' | 'signed';
+export interface TransportState {
+  phase: TransportPhase;
+  status: string;
+  road: string;
+  roadRef: string;
+  location: [number, number]; // WGS84 longitude, latitude
+  heading: number;
+  speedKmh: number;
+  distanceKm: number;
+  totalKm: number;
+  remainingKm: number;
+  eta: string;
+  progress: number; // road distance fraction
+  manifest: string[]; // box IDs in unloading order
+  unloaded: number;
+  unloadProgress: number;
+  currentBoxId?: string;
+  departureAt: number;
+  arrivalAt: number;
+  unloadAt: number;
+  completeAt: number;
+  signAt: number;
+  steps: YardState['steps'];
+  receipt?: {id:string; time:string; receiver:string; count:number; weightKg:number};
+}
+
 export interface TruckUnit {
+  transport?: TransportState;
   yard?: YardState;
   id: string;
   code: string;
@@ -132,7 +161,7 @@ export interface RackZone {
   bays: RackBay[];
 }
 
-export type StageId = 'receive' | 'shelve' | 'sort' | 'transfer' | 'load' | 'dispatch';
+export type StageId = 'receive' | 'shelve' | 'sort' | 'transfer' | 'load' | 'dispatch' | 'transit' | 'unload' | 'sign';
 
 export interface FlowStep {
   id: StageId;

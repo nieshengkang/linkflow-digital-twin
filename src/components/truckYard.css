@@ -97,6 +97,8 @@
 
 /* Keep the selected cell's blue outline while the return cage is on the vehicle. */
 .truck-detail .cargo-cell.returning { color: #065f53; background: #c2f6e9; border-color: #35a68f; }
+.truck-detail .cargo-cell.released { background: #e8f5f2da; color: #196255; border: 1px dashed #50a28f; }
+.truck-detail .cargo-cell.unloading { background: #d8edff; color: #0a428a; border: 1px solid #378bed; }
 .truck-detail .selected-slot {
   position: relative;
   z-index: 2;
@@ -125,6 +127,7 @@
 
 .truck-detail .truck-side-panel { gap: var(--yard-gap); scrollbar-width: thin; }
 .truck-detail .truck-side-panel section { flex: none; }
+.truck-detail .truck-side-panel .delivery-info { padding: 9px 11px; }
 .truck-detail .panel-section-title { font-size: 13px; margin-bottom: 8px; }
 .truck-detail .panel-section-title svg, .yard-weight b { color: var(--blue-600); }
 .yard-weight { font-size: 11px; font-weight: 500; color: var(--text-secondary); }
@@ -172,6 +175,12 @@
   .yard-steps button, .yard-transfer button { font-size: 11.5px; }
   .yard-transfer button { padding-inline: 7px; }
   .yard-item span, .yard-caption small { font-size: 11px; }
+}
+@media (max-width: 1110px) {
+  .truck-detail .detail-header, .yard-heading, .yard-controls { gap: 6px; }
+  .yard-controls .switcher-pills { gap: 1px; }
+  .yard-controls .switcher-pill { padding-inline: 7px; font-size: 11px; }
+  .yard-readings > div + div { padding-left: 11px; }
 }
 @media (max-height: 820px) {
   .truck-detail { --yard-gap: 10px; }

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { AGV_UNITS, BOX_CATALOG, RACK_ZONES, TRUCK_UNITS } from './data/mockData';
-import { checkTask, initialOperations, issuesFor, setIssue, taskChecks, type Destination, type IssueTab } from './data/operations';
+import { checkTask, initialOperations, operationsAt, issuesFor, setIssue, taskChecks, type Destination, type IssueTab } from './data/operations';
 import type { SearchState } from './data/search';
 import { useHub } from './hub/useHub';
+import { TransportView } from './transit/TransportView';
+import { clockAt, journeyEnd, previewAt, routes } from './transit/schedule';
+import { duration as yardEnd } from './hub/timing';
 import { WorkTrace } from './hub/WorkTrace';
 import { isWorkId, taskOf, type WorkId } from './hub/work';
 import type { RackFilter, ViewId } from './types';
@@ -38,6 +41,7 @@ interface Screen {
   agv?: string;
   panel?: Panel;
   focus?: boolean;
+  transport?: boolean;
 }
 
 const home: Screen = {
@@ -48,7 +52,15 @@ const titles = { home: '总览', truck: '运输车辆', rack: '仓储货架', bo
 
 const code = new URLSearchParams(window.location.search).get('trace')?.toUpperCase();
 const yardQuery = new URLSearchParams(window.location.search).get('yard')?.toLowerCase();
-const initialYard = !code && (yardQuery==='all' || TRUCK_UNITS.some(t=>t.id===yardQuery)) ? yardQuery : undefined;
+const params=new URLSearchParams(window.location.search);
+const tripQuery=params.get('transport')?.toLowerCase();
+const initialRoute=code?undefined:routes.find(r=>r.truckId===tripQuery);
+const requestedBox=params.get('box')?.toLowerCase();
+const savedTime=params.get('at')===null?NaN:Number(params.get('at'));
+const initialTime=initialRoute && (savedTime>=0 && savedTime<=journeyEnd?savedTime:params.get('stage')==='unload'?
+  initialRoute.unloadAt+Math.max(0,initialRoute.manifest.indexOf(requestedBox??''))+.5:
+  params.get('stage')==='signed'?initialRoute.signAt:previewAt);
+const initialYard = !code && !initialRoute && (yardQuery==='all' || TRUCK_UNITS.some(t=>t.id===yardQuery)) ? yardQuery : undefined;
 const replayHome: Screen = {
   ...home, truckId: replayTruck, slot: slotCode, rackId: replayRack, bay: bayCode, boxId: shipmentId,
 };
@@ -60,6 +72,11 @@ function initialScreens(): Screen[] {
   }
   if(isWorkId(code)) return [home,{...home,view:'trace',workId:code}];
   const box = BOX_CATALOG.find(item => item.code === code);
+  if(initialRoute) {
+    const boxId=requestedBox;
+    return [home,{...home,transport:true,truckId:initialRoute.truckId,
+      boxId:boxId && initialRoute.manifest.includes(boxId)?boxId:initialRoute.manifest[0]}];
+  }
   if(initialYard) return [{...home,focus:true,truckId:initialYard==='all'?home.truckId:initialYard}];
   return box ? [home, { ...home, view: 'trace', boxId: box.id }] : [home];
 }
@@ -70,26 +87,38 @@ export default function App() {
   const savedScreens = useRef<Screen[]>([home, { ...home, view: 'trace' }]);
   const player = usePlayback(code === archive.code, !!screen.panel);
   const projection = player.active ? project(player.frame) : undefined;
-  const hub=useHub(player.active || !!screen.panel,initialYard);
+  const hub=useHub(player.active || !!screen.panel,initialYard,initialTime,!!initialRoute && (Number.isFinite(savedTime)||params.has('stage')));
   const data = projection ?? hub.snapshot;
   const metrics = hub.snapshot.dashboard;
   const dashboard = projection?.dashboard ?? metrics;
   const stopped = player.active ? !player.playing || player.blocked : hub.stopped;
-  const [operations, setOperations] = useState(() => initialOperations(metrics.nowMs));
+  const [operations, setOperations] = useState(() => initialOperations(new Date(metrics.nowMs).setHours(0,0,clockAt(0),0)));
   const savedOperations = useRef(operations);
   // The URL represents the visible shipment, including after closing a deep-linked replay.
   const traceCode = player.active ? archive.code : screen.view === 'trace' ? screen.workId ?? screen.boxId.toUpperCase() : null;
-  const yardCode = !traceCode && screen.view==='home' && hub.view==='yard' ?
+  const transportCode = screen.transport && screen.view==='home' && !projection ? screen.truckId.toUpperCase() : null;
+  const tripBox=transportCode?screen.boxId.toUpperCase():null;
+  const transportAt=transportCode && hub.paused?String(Number(hub.time.toFixed(4))):null;
+  const yardCode = !traceCode && !transportCode && screen.view==='home' && hub.time<=yardEnd && hub.view==='yard' ?
     (hub.selection?.view==='truck'?hub.selection.id.toUpperCase():'all') : null;
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.get('trace') === traceCode && url.searchParams.get('yard')===yardCode) return;
+    if(transportCode) {
+      url.searchParams.set('transport',transportCode);
+      url.searchParams.set('box',tripBox!);
+    } else {
+      url.searchParams.delete('transport');
+      if(tripQuery || window.location.search.includes('transport=')) url.searchParams.delete('box');
+    }
+    if(transportAt) url.searchParams.set('at',transportAt);
+    else if(tripQuery||window.location.search.includes('transport=')) url.searchParams.delete('at');
+    if(transportCode) url.searchParams.delete('stage');
     if(yardCode) url.searchParams.set('yard',yardCode);
     else url.searchParams.delete('yard');
     if (traceCode) url.searchParams.set('trace', traceCode);
     else url.searchParams.delete('trace');
     window.history.replaceState(window.history.state, '', url);
-  }, [traceCode,yardCode]);
+  }, [traceCode,yardCode,transportCode,tripBox,transportAt]);
   const startReplay = () => {
     savedScreens.current = screens;
     savedOperations.current = operations;
@@ -101,20 +130,23 @@ export default function App() {
     setOperations(savedOperations.current);
     setScreens(savedScreens.current);
   };
-  const issues = issuesFor(operations).map(issue=>{
-    if (player.active) return issue;
+  const visible=operationsAt(operations,metrics.nowMs);
+  const issues = player.active?[]:issuesFor(visible).map(issue=>{
     const truck=data.trucks[0], reserved=truck.slots.filter(s=>s.state==='reserved').length;
+    if(issue.id==='dock' && truck.yard?.departed) return {...issue,description:truck.code+' 已发运 '+truck.transport!.manifest.length+' 箱，请核对原装车接驳记录。'};
+    if(issue.id==='replenish' && data.trucks[2].yard?.departed) return {...issue,description:'TRK-03 已结束园区作业。请确认 C 区空托盘下一波补货安排。'};
+    if(issue.id==='waybill' && data.trucks[1].yard?.departed) return {...issue,description:'TRK-02 '+data.trucks[1].statusLabel+'。请补核发车时的电子运单交接记录。'};
     if(issue.id==='dock') return {...issue,description:truck.code+' 当前预留 '+reserved+' 位，已装 '+truck.palletCount+' 位。请核对接驳安排。'};
     if(issue.id==='replenish') return {...issue,description:'C 区空托盘待安排下一波补货，当前 TRK-03 执行返空器具卸货与预装货物发运。'};
     if(issue.id==='route') return {...issue,description:'BX-4092 当前位于 '+data.boxes[0].locationLabel+'。请复核 1 号装卸口与目标位 T1-B2。'};
     return issue;
   });
   const active = issues.filter(issue => issue.stage !== 'closed');
-  const checked = taskChecks(operations);
+  const checked:Record<string,boolean> = player.active?{}:taskChecks(visible);
   const pending = data.trucks.flatMap(truck => truck.tasks
     .filter(task => !(checked[truck.id + '/' + task.id] ?? task.done))
     .map(() => truck.id));
-  const visibleActions = operations.events.filter(event => event.at! <= metrics.nowMs);
+  const visibleActions = player.active?[]:visible.events;
   const events = [...visibleActions, ...metrics.events].sort((a, b) => b.at! - a.at!).slice(0, 12);
 
   const previous = screens[screens.length - 2] ?? home;
@@ -144,6 +176,16 @@ export default function App() {
     setScreens(stack => [...stack.slice(-15), next]);
   };
   const go = ({ view, id, position }: Destination) => open(view, id, position);
+  function transportBox(truckId:string,boxId?:string) {
+    const r=routes.find(r=>r.truckId===truckId)!;
+    if(boxId && r.manifest.includes(boxId)) return boxId;
+    return r.manifest.find(id=>id==='bx-4092'||id==='wp-2108'||id==='bx-0084') ?? r.manifest[0];
+  }
+  function onTransport(truckId:string,at?:number,boxId?:string) {
+    if(at!==undefined) hub.seek(at);
+    const next={...home,transport:true,truckId,boxId:transportBox(truckId,boxId)};
+    setScreens(stack=>[...stack.slice(-15),next]);
+  }
   function locateYard(truckId:string,at?:number) {
     const transfer=hub.snapshot.trucks.find(v=>v.id===truckId)?.yard?.steps.find(step=>step.at===at);
     if(transfer && BOX_CATALOG.some(b=>b.id===transfer.key)) {
@@ -163,6 +205,14 @@ export default function App() {
     if (player.active) {
       setScreens(view === 'home' ? [replayHome] : [replayHome, { ...replayHome, view }]);
       return;
+    }
+    if(screen.transport && screen.view==='home') {
+      if(view==='truck') return open('truck',screen.truckId,data.boxes.find(b=>b.id===screen.boxId)?.truckSlotLabel);
+      if(view==='trace'||view==='box') return open(view,screen.boxId);
+      if(view==='home') {
+        hub.pick({view:'box',id:screen.boxId});
+        return setScreens([{...home,truckId:screen.truckId,boxId:screen.boxId}]);
+      }
     }
     if (view === screen.view && !(view === 'home' && screen.focus)) return;
     if (view === 'trace') {
@@ -187,22 +237,24 @@ export default function App() {
         id = zone?.bays.find(b => b.bayCode === screen.bay)?.boxId ?? zone?.bays.find(b => b.boxId)?.boxId ?? id;
       }
       if (screen.view === 'truck') {
-        const slots = data.trucks.find(t => t.id === screen.truckId)!.slots;
-        id = slots.find(slot => slot.id === screen.slot)?.boxId ?? slots.find(slot => slot.state === 'reserved')?.boxId
-          ?? slots.find(slot => slot.state === 'priority')?.boxId ?? slots.find(slot => slot.boxId)?.boxId ?? id;
+        const truck = data.trucks.find(t => t.id === screen.truckId)!;
+        const {slots}=truck;
+        id = slots.find(slot => slot.id === screen.slot)?.boxId ?? truck.transport?.currentBoxId
+          ?? slots.find(slot => slot.state === 'reserved')?.boxId ?? slots.find(slot => slot.state === 'priority')?.boxId
+          ?? slots.find(slot => slot.boxId)?.boxId ?? id;
       }
       open('trace', id);
       return;
     }
     if(view==='truck' && screen.view==='home' && hub.selection?.view==='truck') return open('truck',hub.selection.id);
-    const base = { ...screen, panel: undefined, agv: undefined, focus: false, view: 'home' as const };
+    const base = { ...screen, transport:false, panel: undefined, agv: undefined, focus: false, view: 'home' as const };
     setScreens(view === 'home' ? [base] : [base, { ...base, view }]);
   };
   const onBack = () => setScreens(stack => stack.length > 1 ? stack.slice(0, -1) : [home]);
   const back = {
     onBack,
     backTitle: '返回' + (previous.panel ? previous.panel.kind === 'search' ? '搜索结果' : '异常中心'
-      : previous.agv ? '搬运机器人' : titles[previous.view]),
+      : previous.agv ? '搬运机器人' : previous.view==='home'&&previous.transport?'在途运输':titles[previous.view]),
   };
   const openBox = (id: string) => open('box', id);
   const openTrace = (id: string) => open('trace', id);
@@ -215,6 +267,7 @@ export default function App() {
     : screen.view === 'box' || (!projection && screen.view === 'trace') ? { view:'box', id:screen.boxId }
     : screen.view === 'truck' ? { view:'truck', id:screen.truckId, position:screen.slot } : undefined;
   const locateLive = !projection && inspected ? () => {
+    if(hub.time>yardEnd && inspected.view!=='truck') hub.seek(42);
     if(inspected.view==='truck') hub.followTruck(inspected.id,undefined,false,inspected.position);
     else hub.pick(inspected,true);
     setScreens(stack => [...stack.slice(-15), { ...home, boxId:screen.boxId,truckId:screen.truckId, focus:true }]);
@@ -229,6 +282,7 @@ export default function App() {
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.repeat || panel) return;
+      if(event.key==='Escape' && screen.transport && screen.view==='home' && !screen.agv) {onBack();return;}
       if (event.key === 'Escape' && screen.view === 'home' && !screen.agv && !projection && hub.selection) {
         event.preventDefault();
         hub.pick(null);
@@ -260,16 +314,20 @@ export default function App() {
           <ReplayBar player={player} onLocate={screen.agv ? undefined : locateModel} onReturn={() => navigate('trace')} onExit={exitReplay} />
         )}
         <main className="main-stage">
-          {screen.view === 'home' && (
-            <HomeView hub={hub} player={player} paused={stopped} {...metrics} {...projection?.dashboard} projection={projection}
+          {screen.view==='home' && screen.transport && !projection ? (
+            <TransportView hub={hub} truckId={screen.truckId} boxId={screen.boxId} {...back}
+              select={(truckId,boxId)=>update({truckId,boxId:transportBox(truckId,boxId)})}
+              onTruck={(id,slot)=>open('truck',id,slot)} onTrace={openTrace} onYard={locateYard}/>
+          ) : screen.view === 'home' && (
+            <HomeView hub={hub} onTransport={onTransport} player={player} paused={stopped} {...metrics} {...projection?.dashboard} projection={projection}
               events={projection?.events ?? events} pendingTasks={pending.length} pendingTruckId={pending[0]}
               focus={focus} onFocus={next => update({ focus: next })} onGo={go}
-              origin={focus && (previous.view !== 'home' || previous.agv || previous.panel) ? back : undefined}
+              origin={focus && (previous.view !== 'home' || previous.transport || previous.agv || previous.panel) ? back : undefined}
               onOpenTruck={id => open('truck', id)}
               onOpenAgv={openAgv} onNavigate={open} />
           )}
           {screen.view === 'truck' && (
-            <TruckDetailView {...back} boxes={data.boxes} onYard={projection?undefined:locateYard}
+            <TruckDetailView {...back} onTransport={projection?undefined:onTransport} boxes={data.boxes} onYard={projection?undefined:locateYard}
               onSeek={projection?undefined:hub.seek} onLocate={locateLive} onTrace={openTrace} trucks={data.trucks} selectedTruckId={screen.truckId}
               onSelectTruck={truckId => update({ truckId, slot: undefined })}
               selectedSlotId={screen.slot} onSelectSlot={slot => update({ slot })}
@@ -285,7 +343,7 @@ export default function App() {
               onOpenBox={openBox} />
           )}
           {screen.view === 'box' && (
-            <BoxDetailView {...back} onLocate={locateLive} onTrace={openTrace} boxes={data.boxes} trucks={data.trucks} units={data.units} selectedBoxId={screen.boxId}
+            <BoxDetailView {...back} onTransport={projection?undefined:onTransport} onLocate={locateLive} onTrace={openTrace} boxes={data.boxes} trucks={data.trucks} units={data.units} selectedBoxId={screen.boxId}
               onSelectBox={boxId => update({ boxId, trace: initialTrace })}
               onOpenAgv={id => open('agv', id)}
               onOpenRack={(id, bay) => open('rack', id, bay)}
@@ -299,7 +357,7 @@ export default function App() {
               locate={locateWork} orders={()=>update({workId:undefined})}/>
           )}
           {screen.view === 'trace' && !projection && !screen.workId && (
-            <TraceView {...back} snapshot={hub.snapshot} onLocate={locateLive!} dateStr={dashboard.dateStr} state={screen.trace} boxId={screen.boxId} onGo={go} events={visibleActions}
+            <TraceView {...back} onTransport={onTransport} snapshot={hub.snapshot} onLocate={locateLive!} dateStr={dashboard.dateStr} state={screen.trace} boxId={screen.boxId} onGo={go} events={visibleActions}
               onWork={()=>update({workId:taskOf(hub.selection) ?? 'PL-03'})}
               onUpdate={(trace, boxId) => update({ trace, boxId: boxId ?? screen.boxId })}
               onStart={startReplay} />

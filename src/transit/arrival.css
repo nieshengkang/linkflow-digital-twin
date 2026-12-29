@@ -1,0 +1,64 @@
+.lf-arrival {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #e6edf8;
+  color: #163354;
+}
+.lf-arrival canvas:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.lf-arrival-tip, .lf-arrival-wait {
+  position: absolute;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+.lf-arrival-tip {
+  padding: 5px 10px;
+  border-radius: 5px;
+  background: #102e50ee;
+  color: #fff;
+  transform: translate(-50%,-100%);
+}
+.lf-arrival-wait {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%,-50%);
+}
+.lf-arrival-plan {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  padding: 6%;
+}
+.lf-arrival-plan p { font-size: 13px; margin: 6px 0 45px; }
+.lf-arrival-grid {
+  position: relative;
+  height: clamp(106px,17vw,185px);
+  border: 2px solid #8ea8c4;
+  background: linear-gradient(to right,#c9e6e0 52%,#f8fbff 52% 53%,#c4d8f0 53%);
+}
+.lf-arrival-grid span { position: absolute; top: -26px; font-size: 13px; }
+.lf-arrival-grid span:nth-child(2) { right: 0; }
+.lf-arrival-grid button {
+  position: absolute;
+  transform: translate(-50%,-50%);
+  width: 6.3%;
+  height: 27%;
+  padding: 0;
+  border: 1px solid #a98255;
+  border-radius: 3px;
+  background: #f2cf9c;
+  color: #46301e;
+  cursor: pointer;
+  font-size: 11px;
+}
+.lf-arrival-grid button[aria-pressed=true] { outline: 3px solid #086ad4; }

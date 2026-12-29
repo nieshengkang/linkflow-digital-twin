@@ -21,6 +21,9 @@ import {
 import { ActivityEvent, HourlyThroughputPoint, ViewId } from '../types';
 import { AnimatedNumber } from './AnimatedNumber';
 
+import { duration as yardEnd } from '../hub/timing';
+import { previewAt } from '../transit/schedule';
+import { TransportOverview } from '../transit/TransportView';
 import type { Projection } from '../replay/projection';
 
 interface HomeViewProps {
@@ -47,12 +50,13 @@ interface HomeViewProps {
   events: ActivityEvent[];
   sparkline: number[];
   onOpenTruck: (truckId?: string) => void;
+  onTransport:(truckId:string,at?:number,boxId?:string)=>void;
   onOpenAgv: () => void;
   onNavigate: (view: ViewId, id?: string) => void;
 }
 
 export function HomeView({
-  focus, origin, onFocus, onGo, hub, player, projection,
+  focus, origin, onFocus, onGo, hub, player, projection, onTransport,
   paused,
   todayThroughput,
   onTimeRate,
@@ -69,6 +73,10 @@ export function HomeView({
   onNavigate,
 }: HomeViewProps) {
   const focused = !!focus;
+  const road=!projection && hub.time>yardEnd;
+  const trips=hub.snapshot.trucks.filter(truck=>truck.yard?.departed && !truck.transport?.receipt);
+  const selectedTruck=hub.selection?.view==='truck'?hub.selection.id:
+    hub.snapshot.boxes.find(b=>b.id===hub.selection?.id)?.truckId ?? trips[0]?.id ?? 'trk-03';
   const { items, open: openIssues } = useContext(IssueContext);
   const activeIssues = items.filter(item => item.stage !== 'closed');
   const urgent = activeIssues.filter(item => item.urgent).length;
@@ -101,12 +109,16 @@ export function HomeView({
           player.setExpanded(true);
           onNavigate('trace',projection.box.id);
         }}/> :
-          <HubStage hub={hub} onGo={onGo} onTrace={id=>onNavigate('trace',id)}/>}
+          road?<TransportOverview hub={hub} onTransport={onTransport} truckId={selectedTruck}/>:
+          <HubStage hub={hub} launchMap={()=>{
+            if(!trips.length) hub.replayFrom(previewAt);
+            onTransport(selectedTruck,undefined,hub.selection?.id);
+          }} onGo={onGo} onTrace={id=>onNavigate('trace',id)}/>}
 
         <div className="hero-heading stagger-in" style={{ ['--delay' as string]: '60ms' }}>
           <div className="hero-kicker">LINKFLOW   /   DC 01</div>
-          <h1 className="hero-title">{focused ? '中心仓 · 场景聚焦' : '中心仓 · 作业总览'}</h1>
-          <p className="hero-desc">{activeTrucks} 辆车在场 · {totalBays - occupiedBays} 个未分配库位 · {pendingTasks} 项装车待办</p>
+          <h1 className="hero-title">{road?'中心仓 · 运输总览':focused ? '中心仓 · 场景聚焦' : '中心仓 · 作业总览'}</h1>
+          {road?<p className="hero-desc">3 辆已发运 · {trips.length} 辆待签收 · {hub.snapshot.trucks.reduce((n,t)=>n+t.transport!.unloaded,0)} 箱已卸货</p>:<p className="hero-desc">{activeTrucks} 辆车在场 · {totalBays - occupiedBays} 个未分配库位 · {pendingTasks} 项装车待办</p>}
         </div>
 
         {!projection && <div className="home-top-right stagger-in" style={{ ['--delay' as string]: '100ms' }}>
@@ -117,7 +129,7 @@ export function HomeView({
             aria-pressed={focused} onClick={() => onFocus(!focused)}
           >
             {focused ? <Maximize2 size={13} /> : <Crosshair size={13} />}
-            {focused ? '退出聚焦' : '聚焦核心作业区'}
+            {focused ? '退出聚焦' : road?'聚焦运输地图':'聚焦核心作业区'}
           </button>
           {!focused && <button type="button" className={'ctrl-chip alert-chip' + (activeIssues.length ? ' pending' : '')}
             onClick={() => openIssues()}>
@@ -125,7 +137,7 @@ export function HomeView({
           </button>}
         </div>}
 
-        {focus ? <FocusDock onGo={onGo}
+        {focus ? <FocusDock road={road} onGo={onGo}
           pendingTasks={pendingTasks} pendingTruckId={pendingTruckId} /> : <>
         <aside className="left-rail">
           <div className="glass-card kpi-hero-card stagger-in" style={{ ['--delay' as string]: '120ms' }}>
@@ -184,10 +196,10 @@ export function HomeView({
             <div className="metric-row">
               <div className="metric-row-left">
                 <span className="metric-icon sky"><Truck size={14} /></span>
-                <span>{projection?'月台车辆':'在园车辆'}</span>
+                <span>{projection?'月台车辆':road?'运输未签收':'在园车辆'}</span>
               </div>
               <div className="metric-val">
-                <AnimatedNumber value={activeTrucks} formatComma={false} />
+                <AnimatedNumber value={road?trips.length:activeTrucks} formatComma={false} />
                 <small>辆</small>
               </div>
             </div>
@@ -195,7 +207,7 @@ export function HomeView({
               onClick={() => onOpenTruck(pendingTruckId)} title={pendingTruckId ? '查看下一辆待办车辆' : '所有装车任务均已勾选'}>
               <span className="metric-row-left">
                 <span className="metric-icon amber"><ClipboardList size={14} /></span>
-                装车待办 {pendingTruckId && <ArrowUpRight size={12} />}
+                {road?'记录待核':'装车待办'} {pendingTruckId && <ArrowUpRight size={12} />}
               </span>
               <span className="metric-val">{pendingTasks}<small>项</small></span>
             </button>
@@ -204,7 +216,7 @@ export function HomeView({
             <div className="card-head"><span className="card-title">本批出库</span><span className="card-tag">点击跟随</span></div>
             {jobs.map(job=>{
               const b=hub.snapshot.boxes.find(box=>box.id===job.id)!;
-              return <button type="button" key={b.id} onClick={()=>hub.pick({view:'box',id:b.id},true)}
+              return <button type="button" key={b.id} onClick={()=>road?onTransport(b.truckId!,undefined,b.id):hub.pick({view:'box',id:b.id},true)}
                 aria-pressed={hub.selection?.id===b.id} title={'三维追踪 '+b.code}>
                 <img src={b.image} alt=""/><strong>{b.code}</strong><span>{b.truckSlotLabel}</span>
                 <b>{cargoPhase(b)}</b><ArrowUpRight size={13}/>

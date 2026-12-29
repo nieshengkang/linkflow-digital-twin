@@ -8,11 +8,13 @@ import {
   CheckCircle2,
   Circle,
   ClipboardCheck,
+  Clock3,
   Crosshair,
   Eye,
   Gauge,
   Layers,
   ListOrdered,
+  Milestone,
   MapPin,
   Package,
   Route,
@@ -21,12 +23,14 @@ import {
 import { TRUCK_INTERIOR_RECT } from '../data/mockData';
 import { cargoPhase } from '../data/journey';
 import type { CargoBox, TruckSlot, TruckUnit } from '../types';
+import { DeliveryInfo, km, MapLink, roadTrip, UnloadReplay, type OpenTransport } from './DeliveryInfo';
 import './truckYard.css';
 
 interface TruckDetailViewProps {
   onLocate?: () => void;
   onSeek?: (at: number) => void;
   onYard?: (truckId: string, at?: number) => void;
+  onTransport?: OpenTransport;
   boxes: CargoBox[];
   trucks: TruckUnit[];
   selectedTruckId: string;
@@ -51,37 +55,51 @@ const kg = (n: number) => n.toLocaleString('en-US') + ' kg';
 function YardProgress({ truck, jump }: { truck: TruckUnit; jump?: (key: string, at: number) => void }) {
   const { yard } = truck;
   if (!yard) return null;
-  const { steps, queue, gear, departed } = yard;
+  const trip = roadTrip(truck);
+  const { queue, gear, departed } = yard;
+  const steps = trip?.steps ?? yard.steps;
+  const arrived = trip && trip.phase !== 'enroute';
   const completed = steps.filter(step => step.state === 'done').length;
   const reached = (key: string) => steps.some(step => step.key === key && step.state !== 'pending');
   const queueLabel = queue > 0 ? `第 ${queue} 位` : departed ? '已离场'
     : reached('start') ? '已放行' : yard.atDock ? '已靠泊' : reached('call') ? '已叫号' : '未排队';
   return (
-    <section className="yard-progress" aria-label="园区作业进度">
+    <section className="yard-progress" aria-label={trip ? '运输进度' : '园区作业进度'}>
       <div className="yard-readings">
         <div>
           <span><Gauge size={13} />当前车速</span>
           <strong className="tabular">
-            {yard.speedKmh.toFixed(1)} <small>km/h</small>
-            <em title={gears[gear]}>{gear}</em>
+            {(trip?.speedKmh ?? yard.speedKmh).toFixed(1)} <small>km/h</small>
+            {!trip && <em title={gears[gear]}>{gear}</em>}
           </strong>
         </div>
         <div>
           <span><MapPin size={13} />当前位置</span>
-          <strong>{yard.location}</strong>
+          <strong>{arrived ? truck.destination : trip?.road ?? yard.location}</strong>
         </div>
         <div>
-          <span><ListOrdered size={13} />排队叫号</span>
-          <strong>{queueLabel}</strong>
+          {trip ? <>
+            <span><Milestone size={13} />已行驶</span>
+            <strong className="tabular">{km(trip.distanceKm)}</strong>
+          </> : <>
+            <span><ListOrdered size={13} />排队叫号</span>
+            <strong>{queueLabel}</strong>
+          </>}
         </div>
         <div>
-          <span><Route size={13} />目的站点</span>
-          <strong>{truck.destination}</strong>
+          {arrived ? <>
+            <span><Clock3 size={13} />{trip.receipt ? '签收时间' : '到站时间'}</span>
+            <strong>{trip.receipt?.time ?? trip.steps.find(s => s.key === 'arrive')?.time}</strong>
+          </> : <>
+            <span><Route size={13} />目的站点</span>
+            <strong>{truck.destination}</strong>
+          </>}
         </div>
       </div>
       <div className="yard-caption">
-        <strong>园区作业</strong>
-        <span>{yard.detail}</span>
+        <strong>{trip ? '运输节点' : '园区作业'}</strong>
+        <span>{trip ? (arrived ? `已卸 ${trip.unloaded} / ${trip.manifest.length} 箱`
+          : `剩余 ${km(trip.remainingKm)} · 预计 ${trip.eta} 到达`) : yard.detail}</span>
         <small className="tabular">已完成 {completed} / {steps.length} 个节点</small>
       </div>
       <div className="yard-steps">
@@ -93,7 +111,7 @@ function YardProgress({ truck, jump }: { truck: TruckUnit; jump?: (key: string, 
             onClick={() => jump?.(key, at)}>
             <i />
             <b>{label}</b>
-            <time className="tabular">{time}</time>
+            <time className="tabular">{trip&&key==='transit'?km(trip.totalKm):time}</time>
           </button>
         ))}
       </div>
@@ -107,7 +125,7 @@ export function TruckDetailView({
   onSelectTruck,
   onBack, backTitle, selectedSlotId, onSelectSlot, checkedTasks, onCheck,
   showCutaway, onToggleCutaway, onOpenBox, onTrace, onLocate,
-  onYard, onSeek, boxes,
+  onYard, onSeek, boxes, onTransport,
 }: TruckDetailViewProps) {
   const [transition, setTransition] = useSlideTransition<TruckUnit>();
 
@@ -124,6 +142,8 @@ export function TruckDetailView({
   };
 
   const { yard } = truck;
+  const trip = roadTrip(truck);
+  const start = yard?.steps.find(s => s.key === 'start');
   const returns = yard?.returnLoad;
   const selectedSlot = truck.slots.find((s) => s.id === selectedSlotId);
   const reservedCount = truck.slots.filter(slot => slot.state === 'reserved').length;
@@ -135,7 +155,8 @@ export function TruckDetailView({
     const slot = truck.slots.find(s => returning ? s.id === returns?.slot : s.boxId === step.key);
     return slot ? [{ step, slot, box: boxes.find(b => b.id === slot.boxId) }] : [];
   }) ?? [];
-  const defaultSlot = historical ? slotCode : returns?.slot;
+  const defaultSlot = historical ? slotCode : trip
+    ? trip.currentBoxId && truck.slots.find(s => s.boxId === trip.currentBoxId)?.id : returns?.slot;
   const activeSlot = selectedSlot ?? truck.slots.find(s => s.id === defaultSlot)
     ?? truck.slots.find(s => s.state === 'reserved')
     ?? truck.slots.find(s => s.state === 'priority')
@@ -173,7 +194,9 @@ export function TruckDetailView({
           {unit.slots.map((slot) => {
             const load = unit.yard?.returnLoad;
             const returning = load?.slot === slot.id && !load.unloaded;
+            const unloading = slot.boxId && slot.boxId === unit.transport?.currentBoxId;
             const description = returning ? 'RT-03 · 返空器具 · 不计入出库'
+              : slot.unloaded ? `空位 · ${slot.boxId?.toUpperCase()} 已卸货，可查看原运单`
               : slot.state === 'empty' ? '空位' : `${status(slot)} · ${slot.sku} · ${kg(slot.weightKg)}`;
             return (
               <button
@@ -182,7 +205,7 @@ export function TruckDetailView({
                 disabled={!interactive}
                 aria-pressed={interactive && activeSlot.id === slot.id}
                 aria-label={`${slot.label} · ${description}`}
-                className={`cargo-cell ${returning ? 'returning' : slot.state} ${
+                className={`cargo-cell ${returning ? 'returning' : slot.state} ${slot.unloaded ? 'released' : unloading ? 'unloading' : ''} ${
                   interactive && activeSlot.id === slot.id ? 'selected' : ''
                 }`}
                 onClick={() => onSelectSlot(slot.id)}
@@ -191,13 +214,15 @@ export function TruckDetailView({
                 <span className="cell-top">
                   <span>{slot.label.split('-')[1]}</span>
                   {returning && <span>返空</span>}
-                  {slot.state !== 'empty' && <span className="tabular">{slot.state === 'reserved' ? '待装' : slot.weightKg + 'kg'}</span>}
+                  {slot.unloaded ? <span>已卸</span> : unloading ? <span>卸货</span>
+                    : slot.state !== 'empty' && <span className="tabular">{slot.state === 'reserved' ? '待装' : slot.weightKg + 'kg'}</span>}
                 </span>
                 <span className="cell-main">
                   {returning ? 'RT-03' : slot.state === 'empty' ? '空位' : slot.sku?.replace('SKU-', '')}
                 </span>
                 <span className="cell-sub">
-                  {returning ? '返空器具' : slot.state === 'priority' ? '加急 · ' + slot.destination : slot.destination}
+                  {returning ? '返空器具' : slot.unloaded ? slot.boxId?.toUpperCase()
+                    : slot.state === 'priority' ? '加急 · ' + slot.destination : slot.destination}
                 </span>
               </button>
             );
@@ -223,7 +248,7 @@ export function TruckDetailView({
               <IssueLink objectId={truck.id} />
             </div>
             <p className="detail-subtitle">
-              {truck.dockLabel} · {truck.vehicleModel} · 驾驶员 {truck.driver} · {historical ? '历史回放' : '演示数据'}
+              {trip ? truck.destination : truck.dockLabel} · {truck.vehicleModel} · 驾驶员 {truck.driver} · {historical ? '历史回放' : '演示数据'}
             </p>
           </div>
         </div>
@@ -251,12 +276,14 @@ export function TruckDetailView({
             {showCutaway ? '切换外观图' : '切换剖面装载图'}
           </button>
           {yard && onYard ? (
-            <button type="button" className="btn-primary" onClick={() => onYard(truck.id)}>
-              <Box size={15} />园区 3D
+            <button type="button" className={trip ? 'btn-ghost' : 'btn-primary'}
+              onClick={() => trip && start ? onYard(truck.id, start.at) : onYard(truck.id)}>
+              <Box size={15} />{trip ? '回看发车' : '园区 3D'}
             </button>
           ) : onLocate && (
             <button type="button" className="btn-ghost" onClick={onLocate}><MapPin size={14}/>三维定位</button>
           )}
+          <MapLink truck={truck} boxId={selectedSlot?.boxId} open={onTransport} primary={!!trip} />
         </div>
       </div>
 
@@ -301,7 +328,7 @@ export function TruckDetailView({
           </div>
 
           <div className="glass-card-strong selected-slot">
-            <strong>{activeSlot.label}</strong>
+            <strong>{activeSlot.unloaded ? '原位 ' : ''}{activeSlot.label}</strong>
             <div className="yard-item">
               {activeReturn ? (
                 <>
@@ -315,14 +342,21 @@ export function TruckDetailView({
                 </>
               ) : <b>空位</b>}
             </div>
-            {selectedSlot && onLocate && (
+            {selectedSlot && onLocate && !trip && (
               <button type="button" className="btn-ghost" onClick={onLocate}
                 title={`三维定位 ${selectedSlot.label}`} aria-label={`三维定位 ${selectedSlot.label}`}>
                 <Crosshair size={14} />定位车位
               </button>
             )}
+            {activeSlot.unloaded && trip && onSeek && (
+              <button type="button" className="btn-ghost" onClick={() => {
+                selectTransfer(activeSlot);
+                onSeek(trip.departureAt);
+              }}>回看装载</button>
+            )}
             {activeBox && (
               <>
+                <UnloadReplay truck={truck} boxId={activeBox.id} open={onTransport} />
                 <button type="button" className="btn-primary" onClick={() => onOpenBox(activeBox.id)}>
                   货箱详情 <ArrowUpRight size={12} />
                 </button>
@@ -331,8 +365,9 @@ export function TruckDetailView({
             )}
           </div>
           <div className="demo-footnote">
-            <span>{showCutaway ? '蓝框为选中位，橙色为加急。待装货物不计入已装重量。' : '切换到剖面图可查看每个装载位。'}</span>
-            <span>待装 {reservedCount} 位 · 空余 {vacant} 位 · {truck.fuelOrRange}</span>
+            <span>{!showCutaway ? '切换到剖面图可查看每个装载位。' : trip?.unloaded
+              ? '已卸货位保留原运单，点击可查看货箱和签收记录。' : '蓝框为选中位，橙色为加急。待装货物不计入已装重量。'}</span>
+            <span>{trip ? `已卸 ${trip.unloaded}` : `待装 ${reservedCount}`} 位 · 空余 {vacant} 位 · {truck.fuelOrRange}</span>
           </div>
         </div>
 
@@ -343,7 +378,7 @@ export function TruckDetailView({
               <img className="truck-mini-thumb" src={t.sideImage} alt="" />
               <div className="yard-mini">
                 <div><strong>{t.code}</strong><span>{t.yard?.phase ?? t.statusLabel}</span></div>
-                <div><span>{t.plate} · {t.dockLabel}</span><b>{t.loadRate}%</b></div>
+                <div><span>{roadTrip(t) ? t.destination : t.plate + ' · ' + t.dockLabel}</span><b>{t.loadRate}%</b></div>
                 <div className="online-bar-track">
                   <div className="online-bar-fill" style={{ width: `${t.loadRate}%` }} />
                 </div>
@@ -355,7 +390,7 @@ export function TruckDetailView({
         <aside className="glass-card truck-side-panel stagger-in" style={{ ['--delay' as string]: '160ms' }}>
           <section>
             <div className="panel-section-title">
-              <span><Truck size={15} />出库装载</span>
+              <span><Truck size={15} />{trip ? '当前载重' : '出库装载'}</span>
               <span className="yard-weight tabular">{kg(truck.loadedKg)} / {truck.capacityKg / 1000} t <b>{truck.loadRate}%</b></span>
             </div>
             <div className="online-bar-track" role="meter" aria-label="核载使用率" aria-valuenow={truck.loadRate}
@@ -363,16 +398,18 @@ export function TruckDetailView({
               <div className="online-bar-fill" style={{ width: `${truck.loadRate}%` }} />
             </div>
             <div className="yard-specs tabular">
-              <div>已装 / 总位<b>{truck.palletCount} / {truck.maxPallets}</b></div>
-              <div>预计里程<b>{truck.mileageKm} km</b></div>
-              <div>预计到达<b>{truck.eta.replace('预计 ', '').replace(' 抵达', '')}</b></div>
+              <div>{trip ? '在车 / 总位' : '已装 / 总位'}<b>{truck.palletCount} / {truck.maxPallets}</b></div>
+              <div>路线里程<b>{km(truck.transport?.totalKm ?? truck.mileageKm)}</b></div>
+              {trip ? <div>发运箱数<b>{trip.manifest.length} 箱</b></div>
+                : <div>预计到达<b>{truck.eta.replace('预计 ', '').replace(' 抵达', '')}</b></div>}
             </div>
           </section>
 
+          {trip && <DeliveryInfo truck={truck} />}
           {transfers.length > 0 && (
             <section>
               <div className="panel-section-title">
-                <span><Package size={14} />本次装卸</span>
+                <span><Package size={14} />{trip ? '园区作业回看' : '本次装卸'}</span>
                 <span className="card-tag">{returns ? '返空器具不计入出库' : '装车 ' + transfers.length + ' 箱'}</span>
               </div>
               {transfers.map(({ step, slot, box }) => (

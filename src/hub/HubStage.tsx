@@ -18,6 +18,7 @@ const icons={box:Package,rack:Boxes,agv:Bot,truck:Truck,equipment:Factory,intake
 const names={box:'货物',rack:'货架',agv:'机器人',truck:'车辆'};
 interface Props {
   hub: Hub;
+  launchMap?:()=>void;
   onGo:(target:Destination)=>void;
   onTrace:(id:string)=>void;
 }
@@ -186,7 +187,7 @@ function Inspector({hub,onGo,onTrace,close}:Props & {close:()=>void}) {
   </section>;
 }
 
-export function HubStage({hub,onGo,onTrace}:Props) {
+export function HubStage({hub,onGo,onTrace,launchMap}:Props) {
   const ref=useRef(hub);
   const canvas=useRef<HTMLCanvasElement>(null),layer=useRef<HTMLDivElement>(null),tip=useRef<HTMLDivElement>(null);
   const api=useRef<Awaited<ReturnType<typeof mountHub>>>(undefined);
@@ -266,6 +267,7 @@ export function HubStage({hub,onGo,onTrace}:Props) {
     {status==='ready' && <div className="hub-cameras" role="group" aria-label="仓库视角">
       {modes.map(([id,title,Icon])=><button className="hub-mode" key={id} aria-pressed={hub.view===id&&!hub.following&&!compare}
         onClick={()=>change(id)}><Icon size={14}/>{title}</button>)}
+      <button className="hub-mode hub-trip-button" title="跳至出园后，查看运输地图" onClick={launchMap}><Route size={14}/>在途运输</button>
       <button aria-pressed={compare} onClick={()=>change('all',!compare)}><Layers size={14}/>多货追踪</button>
       <i/>
       <button title="显示或隐藏标注" aria-label="场景标注" aria-pressed={hub.labels} onClick={()=>hub.setLabels(v=>!v)}><Tags size={15}/></button>
@@ -283,7 +285,7 @@ export function HubStage({hub,onGo,onTrace}:Props) {
         <input type="range" min={0} max={duration} step=".1" value={hub.time} aria-label="全仓仿真进度"
           onChange={e=>hub.seek(Number(e.target.value))}/>
         <select aria-label="仿真速度" value={hub.speed} onChange={e=>hub.setSpeed(Number(e.target.value))}>
-          {[.5,1,2,4].map(v=><option key={v} value={v}>{v}×</option>)}</select>
+          {[.25,.5,1,2,4].map(v=><option key={v} value={v}>{v}×</option>)}</select>
       </div>
       <label className="hub-select"><MapPin size={14}/>
         <select aria-label="三维追踪货物" value={selection?.view==='box'||selection?.view==='work'?selection.id:''}

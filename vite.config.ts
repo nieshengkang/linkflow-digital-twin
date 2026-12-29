@@ -26,6 +26,7 @@ export default defineConfig({
       output: {
         // Cache Three.js across the live warehouse and the historical replay.
         manualChunks(id) {
+          if (id.endsWith('/transit/routes.generated.ts')) return 'road-network'
           if (id.endsWith('/three/build/three.core.js')) return 'three-core'
         },
       },
