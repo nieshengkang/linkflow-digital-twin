@@ -560,11 +560,10 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     const id=taskOf(selected);
     const task=id ? tasks[id] : undefined;
     const inAisle=follow && task?.area==='reserve';
-    // Section through the nearest face when the camera travels into an
-    // aisle. Only rows between the load and the lens are peeled away.
-    // A section behind the transfer aisle keeps the high-bay uprights
-    // out of the tracking shot even when seeking directly to a handoff.
-    const coldSection=area==='cold' && t<0 && t>-24.5;
+    // A-3-01 shares the column immediately above A-2-01. Hold the rear
+    // shot until the first AGV's mast has cleared the front of the rack.
+    const rearHandoff=follow && selected?.id==='wp-2108' && t>=0 && t<6.5;
+    const coldSection=rearHandoff || (area==='cold' && t<0 && t>-24.5);
     get('HighBay').visible=!coldSection;
     for(const name of ['Stacker1','Stacker2','ReserveLoad1','ReserveLoad2']) get(name).visible=!coldSection;
     rackDetails.visible=!inAisle;
@@ -702,7 +701,9 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
             * (1-T.MathUtils.smoothstep(t,lift.loaded+1,lift.loaded+5)) : 0;
           camera.position.set(.47-.39*nearBay-.26*bed-1.39*lifting,.55-.42*nearBay+bed*(1.36-.34*lifting),1)
             .setLength(wide?(truck?30:20):9.8-3.03*nearBay);
-          if(truck && wide) {
+          if(rearHandoff) {
+            camera.position.set(-.11,.47,-1).setLength(7.1);
+          } else if(truck && wide) {
             const at=arrivals[dockLane],leave=departures[dockLane];
             const docked=(at===0?1:T.MathUtils.smoothstep(t,at-6,at))*(1-T.MathUtils.smoothstep(t,leave,leave+5));
             camera.position.set(.49+.19*docked,.66+.08*docked,1).setLength(33+3*docked);
