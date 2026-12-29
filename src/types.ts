@@ -21,6 +21,7 @@ export interface ActivityEvent {
   detail: string;
   targetView?: ViewId;
   targetId?: string;
+  scene?: {area:'quality'|'gate'|'cold';at:number};
   handoff?: {id:import('./hub/work').WorkId;at:number};
 }
 

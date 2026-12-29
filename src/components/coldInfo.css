@@ -1,0 +1,68 @@
+.cold-info {
+  --cold-ink: #007466;
+  --cold-wash: #dcf5ed;
+  flex: none;
+  min-width: 0;
+  padding: 11px 13px;
+  color: #17425d;
+  border: 1px solid #cce5eb;
+  border-radius: 11px;
+  background: linear-gradient(112deg, #eef9fb, #f7fbff);
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.cold-info[data-state=warning] {
+  --cold-ink: #ae3a0d;
+  --cold-wash: #ffebd9;
+  border-color: #efb486;
+  background: #fff8ef;
+}
+.cold-top, .cold-values, .cold-axis, .cold-lot, .cold-notice,
+.cold-info button { display: flex; align-items: center; gap: 5px; }
+.cold-top, .cold-notice, .cold-lot { flex-wrap: wrap; }
+.cold-info button { gap: 2px; color: #154fc2; font-size: inherit; font-weight: 650; }
+.cold-info button:hover { text-decoration: underline; }
+.cold-top > svg { color: var(--cold-ink); }
+.cold-top > span {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--cold-wash);
+  color: var(--cold-ink);
+}
+.cold-values { margin: 6px 0; gap: 16px; }
+.cold-values > div:first-child { min-width: 64px; max-width: 42%; }
+.cold-values strong { display: block; font-size: 21px; line-height: 1.4; color: var(--cold-ink); }
+.cold-values span, .cold-lot { color: #49617a; font-size: 11px; }
+.cold-plot { flex: 1; min-width: 0; }
+.cold-graph { position: relative; }
+.cold-graph svg { width: 100%; height: 43px; display: block; }
+.cold-graph polyline { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.cold-graph i {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cold-ink);
+  box-shadow: 0 0 0 1.5px white;
+  transform: translate(-50%, -50%);
+}
+.cold-axis, .cold-lot, .cold-notice { justify-content: space-between; }
+.cold-notice {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #16335a1a;
+  font-size: 11px;
+  color: var(--cold-ink);
+}
+.cold-info.is-compact { padding: 7px 9px; font-size: 11px; }
+.cold-info.is-compact .cold-values { margin: 2px 0; gap: 11px; }
+.cold-info.is-compact .cold-values strong { font-size: 17px; }
+.cold-info.is-compact .cold-graph svg { height: 29px; }
+.cold-info.is-compact .cold-top > span { padding: 1px 4px; }
+.cold-info.is-compact .cold-notice { margin-top: 4px; padding-top: 4px; }
+.shipment-page .trace-event.temperature b { color: #ab4611; }
+.shipment-page .trace-event.temperature.cleared b { color: #007466; }

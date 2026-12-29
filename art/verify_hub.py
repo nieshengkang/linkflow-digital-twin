@@ -58,10 +58,10 @@ def verify():
         ["node", "--experimental-strip-types", "art/hub_frames.mjs"], cwd=repo))
     samples, stride, fps = plan["samples"], plan["stride"], plan["fps"]
     duration = (len(samples)-1)*stride
-    require((len(samples), stride, fps) == (2651, 1, 25), "Unexpected web sample grid")
+    require((len(samples), stride, fps) == (3751, 1, 25), "Unexpected web sample grid")
     require(scene.render.fps/scene.render.fps_base == fps, "Incorrect frame rate")
     require((scene.frame_start, scene.frame_end, scene.frame_step) == (1, duration, 1),
-            "Expected frames 1 through 2650, every frame")
+            "Expected frames 1 through 3750, every frame")
     print(f"Blender {bpy.app.version_string}: {len(scene.objects)} objects, "
           f"{duration} frames at {fps} fps = {duration/fps:g} s, "
           f"{len(scene.timeline_markers)} markers")
@@ -70,6 +70,7 @@ def verify():
         ('01 园区全景', 'Park panorama', 'WarehouseShell'),
         ('02 全仓剖面', 'Overview', 'ColdStore'),
         ('03 冷链库内部', 'Cold room', 'ColdInterior'),
+        ('04 退货质检中心', 'Returns QC', 'QualityInterior'),
     ]:
         layer = scene.view_layers[name]
         require(scene.objects[camera].type == 'CAMERA', f"Missing {camera}")
@@ -77,7 +78,14 @@ def verify():
         require(('WarehouseShell' in layer.objects) == (target == 'WarehouseShell'), name)
         require(('ColdInterior' in layer.objects) == (target == 'ColdInterior'), name)
         require(('ColdStore' in layer.objects) != (target == 'ColdInterior'), name)
-        require(all(n in layer.objects for n in samples[0]), f"Missing moving element in {name}")
+        require(('QualityShell' in layer.objects) != (target == 'QualityInterior'), name)
+        require('Weighbridge' in layer.objects and 'ScaleTerminal' in layer.objects, name)
+        internal = {o.name for o in scene.objects['ColdInterior'].children_recursive}
+        expected = set(samples[0]) - (internal if target != 'ColdInterior' else set())
+        require(expected.issubset({o.name for o in layer.objects}), f"Missing moving element in {name}")
+    # The panorama excludes cold-room machines from its dependency graph.
+    # Evaluate all moving joints together in a temporary verification layer.
+    bpy.context.window.view_layer = scene.view_layers.new('Full animation check')
     ids = set(samples[0])
     animated = {o.name for o in scene.objects if o.animation_data and o.animation_data.action}
     require(ids == animated, f"Tracks missing={sorted(ids-animated)}, extra={sorted(animated-ids)}")
@@ -93,7 +101,7 @@ def verify():
         for key, track in tracks.items():
             points = track.keyframe_points
             # The terminal sample at 106.0 s is a sentinel for interpolation.
-            # Frame 2651 lies one frame past the rendered range.
+            # Frame 3751 lies one frame past the rendered range.
             require(not track.mute and track.is_valid and len(points) >= 2 and
                     points[0].co.x == 1 and points[-1].co.x == duration+1 and
                     all(p.interpolation == "LINEAR" for p in points),
@@ -107,16 +115,17 @@ def verify():
         require(set(sample) == ids, f"Object list changed at sample {n}")
         # Check actual scene evaluation too. In Blender 4.5 an action without
         # an assigned slot can contain correct keys yet leave its object still.
-        evaluate = n % 100 == 0 or n == 426
+        evaluate = n % 100 == 0 or n == plan['lead']+426
         if evaluate:
             scene.frame_set(frame)
+            graph = bpy.context.evaluated_depsgraph_get()
         for name, pose in sample.items():
             for field, values in expected_channels(pose).items():
                 for axis, expected in enumerate(values):
                     value = curves[name][field, axis].evaluate(frame)
                     if evaluate:
-                        actual = getattr(scene.objects[name], field)[axis]
-                        require(abs(value-actual) < 1e-4, f"Inactive track: {name} {field} at {frame}")
+                        actual = getattr(scene.objects[name].evaluated_get(graph), field)[axis]
+                        require(abs(value-actual) < 1e-4, f"Inactive track: {name} {field} at {frame} ({value} vs {actual})")
                     # Blender unwraps the tote yaw across +/-pi. Wheel roll is
                     # cumulative and must preserve the full number of turns.
                     if field == "rotation_euler" and axis == 2 and "yaw" in pose:

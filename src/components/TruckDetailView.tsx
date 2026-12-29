@@ -1,4 +1,8 @@
+import { qualityAt } from '../hub/quality';
+import { checkInAt } from '../hub/dispatch';
 import { replayTruck, slotCode } from '../replay/projection';
+import { coldBoxId, coldTruckId } from '../hub/coldChain';
+import { ColdInfo } from './ColdInfo';
 import { IssueLink } from './IssueCenter';
 import { useSlideTransition } from '../hooks/useSlideTransition';
 import {
@@ -27,8 +31,10 @@ import { DeliveryInfo, km, MapLink, roadTrip, UnloadReplay, type OpenTransport }
 import './truckYard.css';
 
 interface TruckDetailViewProps {
+  time?: number;
   onLocate?: () => void;
   onSeek?: (at: number) => void;
+  onSite?: (area:'quality'|'gate',at:number)=>void;
   onYard?: (truckId: string, at?: number) => void;
   onTransport?: OpenTransport;
   boxes: CargoBox[];
@@ -125,7 +131,7 @@ export function TruckDetailView({
   onSelectTruck,
   onBack, backTitle, selectedSlotId, onSelectSlot, checkedTasks, onCheck,
   showCutaway, onToggleCutaway, onOpenBox, onTrace, onLocate,
-  onYard, onSeek, boxes, onTransport,
+  onYard, onSeek, onSite, boxes, onTransport, time,
 }: TruckDetailViewProps) {
   const [transition, setTransition] = useSlideTransition<TruckUnit>();
 
@@ -145,6 +151,8 @@ export function TruckDetailView({
   const trip = roadTrip(truck);
   const start = yard?.steps.find(s => s.key === 'start');
   const returns = yard?.returnLoad;
+  const qc=returns && time!==undefined ? qualityAt(time):undefined;
+  const gate=returns && time!==undefined ? checkInAt(time):undefined;
   const selectedSlot = truck.slots.find((s) => s.id === selectedSlotId);
   const reservedCount = truck.slots.filter(slot => slot.state === 'reserved').length;
   // Returnable equipment occupies physical space, but has no outbound box or weight.
@@ -405,6 +413,24 @@ export function TruckDetailView({
             </div>
           </section>
 
+          {time !== undefined && truck.id === coldTruckId && truck.transport?.manifest.includes(coldBoxId) &&
+            <ColdInfo time={time} onSeek={jump && (at => jump(coldBoxId, at))} onTrace={onTrace} compact />}
+          {qc && gate && onSite && time!==undefined && <section>
+            <div className="panel-section-title"><span><Package size={14}/>退货交接</span>
+              <span className="card-tag">独立于出库</span></div>
+            <div className="yard-transfer">
+              <button type="button" onClick={()=>onSite('gate',2.1)}>
+                <b>东门 · WB-01</b><strong>{gate.grossKg?kg(gate.grossKg):gate.phase}</strong>
+                <span>入园模拟磅单 · 回看称重</span>
+              </button>
+            </div>
+            <div className="yard-transfer">
+              <button type="button" onClick={()=>onSite('quality',Math.min(104,Math.max(time,76)))}>
+                <b>退货质检中心</b><strong>{qc.phase}</strong>
+                <span>已接收 {qc.received} 件 · 回库 {qc.restocked} 件 · 隔离 {qc.isolated} 件</span>
+              </button>
+            </div>
+          </section>}
           {trip && <DeliveryInfo truck={truck} />}
           {transfers.length > 0 && (
             <section>

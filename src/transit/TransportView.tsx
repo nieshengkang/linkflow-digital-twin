@@ -2,6 +2,8 @@ import { lazy, Suspense, useState, type CSSProperties } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Box, Check, CircleCheck, LocateFixed, Map as MapIcon,
   PackageCheck, Pause, Play, RotateCcw, ScanLine, Truck, Warehouse } from 'lucide-react';
 import type { Hub } from '../hub/useHub';
+import { hasColdLogger } from '../hub/coldChain';
+import { ColdInfo } from '../components/ColdInfo';
 import { duration as yardEnd } from '../hub/timing';
 import { cities, colors, journeyEnd, originName, routes, stamp } from './schedule';
 import { Receipt } from './Receipt';
@@ -119,6 +121,8 @@ export function TransportView({hub,truckId,boxId,select,onTruck,onTrace,onYard,o
         <p>{arrived?<PackageCheck size={15}/>:<LocateFixed size={15}/>} {detail}
           {!arrived&&phase!=='scheduled'&&trip.roadRef&&<b>{trip.roadRef}</b>}</p>
       </div>
+      {hasColdLogger(chosen,truckId) &&
+        <ColdInfo time={hub.time} compact onSeek={jump} onTrace={onTrace}/>}
       {receipt?<Receipt truck={truck} boxes={boxes} chosen={chosen} onTrace={onTrace}/>:<div className="rt-geo">
         <div><span>定位坐标</span>{trip.location.map(v=>v.toFixed(5)).join(' , ')}</div>
         <div><span>运输批次</span>{truck.code} · {manifest.length} 箱 · {routes[lane].weightKg} kg</div>

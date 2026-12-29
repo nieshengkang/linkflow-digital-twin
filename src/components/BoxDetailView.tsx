@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import { cargoPhase, stageNames, stepState } from '../data/journey';
 import { jobFor } from '../hub/plan';
+import { coldTimes, coldTruckId, hasColdLogger } from '../hub/coldChain';
+import { ColdInfo } from './ColdInfo';
 import { IssueLink } from './IssueCenter';
 import { useSlideTransition } from '../hooks/useSlideTransition';
 import {
@@ -16,6 +18,7 @@ import { FEATURED_IDS } from '../data/mockData';
 import { DeliveryInfo, MapLink, roadTrip, type OpenTransport } from './DeliveryInfo';
 
 interface BoxDetailViewProps {
+  time?: number;
   onLocate?: () => void;
   onTransport?: OpenTransport;
   onTrace: (id: string) => void;
@@ -38,7 +41,7 @@ export function BoxDetailView({
   onBack,
   backTitle,
   onTrace, onOpenAgv, onOpenRack, onLocate,
-  onOpenTruck, onTransport,
+  onOpenTruck, onTransport, time,
 }: BoxDetailViewProps) {
   const [transition, setTransition] = useSlideTransition<CargoBox>();
 
@@ -50,6 +53,9 @@ export function BoxDetailView({
   const trip = roadTrip(truck);
   const released = truck?.slots.find(slot => slot.boxId === box.id)?.unloaded;
   const { rackId, bayCode } = (onLocate && jobFor(box.id)?.box) || box;
+  const cold = time !== undefined && hasColdLogger(box.id, truckId);
+  const rackRelation = cold && time < coldTimes.staged ? '预定暂存位'
+    : carrier || box.flow[4].current || !box.bayCode ? '出库来源' : '当前库位';
   const featured = boxes.filter(b => FEATURED_IDS.includes(b.id));
   const thumbnails = FEATURED_IDS.includes(box.id) ? featured : [...featured.slice(0, 3), box];
   const history = useRef<HTMLDivElement>(null);
@@ -216,6 +222,9 @@ export function BoxDetailView({
             </div>
           </div>
 
+          {cold &&
+            <ColdInfo time={time} onSeek={onTransport && (at => onTransport(coldTruckId, at, box.id))} />}
+
           <div className="spec-item">
             <div className="spec-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <MapPin size={11} /> 当前位置 · {cargoPhase(box)}
@@ -243,7 +252,7 @@ export function BoxDetailView({
               {rackId && bayCode && (
                 <button type="button" className="relation-btn" onClick={() => onOpenRack(rackId, bayCode)}>
                   <span>
-                    <span className="relation-label"><Boxes size={13} /> 关联货架 · {carrier || box.flow[4].current || !box.bayCode ? '出库来源' : '当前库位'}</span>
+                    <span className="relation-label"><Boxes size={13} /> 关联货架 · {rackRelation}</span>
                     {rackId.slice(-1).toUpperCase()}区 · {bayCode}
                   </span>
                   <ArrowUpRight size={15} />

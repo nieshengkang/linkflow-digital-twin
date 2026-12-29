@@ -1,9 +1,13 @@
 import { AGV_UNITS, BOX_CATALOG, INITIAL_HOURLY_SERIES, RACK_ZONES, TRUCK_UNITS, truckWithTotals } from '../data/mockData.ts';
 import type { ActivityEvent, CargoBox, FlowStep, TruckUnit } from '../types';
+import { coldTransferAt, coldSource, coldPickup, coldApproved, coldStaged } from './coldTransfer.ts';
+import { coldBoxId, coldEventsAt } from './coldChain.ts';
 import { carrier, departures, duration, exitTime, jobFor, jobs, truckLane, type Job } from './plan.ts';
 import { timeText } from '../replay/motion.ts';
 import { arrivals, calls, reverseAt } from './yard.ts';
 import { yardAt, serviceAt, enteredAt, inYard } from './yardStatus.ts';
+import { qualityAt, qualitySteps } from './quality.ts';
+import { inboundGrossKg, weighAt } from './dispatch.ts';
 import { workAt } from './work.ts';
 
 import { clockAt, routes, stamp, transportAt } from '../transit/schedule.ts';
@@ -35,6 +39,7 @@ function shipment(box:CargoBox,t:number,trucks:TruckUnit[]): CargoBox {
     : box.bayCode+' · '+(sorting?'出库复核':'在库');
   const flow:FlowStep[] = box.flow.map((step,k) => {
     const entry = { ...step, current:k===current, done:k<=1 };
+    if (k===1 && box.id===coldBoxId) return {...entry,place:coldSource,node:'冷链库上架 · '+coldSource};
     if (k===2 && job) return { ...entry, done:t>=job.lift, time:stamp(job.pick),
       node:'出库扫码复核 · '+box.bayCode, place:box.bayCode!, operator:agvFor(job)+' · 读码器' };
     if (k===3 && job) return { ...entry, done:t>=job.handoff, time:stamp(job.lift), operator:agvFor(job),
@@ -122,6 +127,9 @@ function robot(job:Job,t:number) {
 }
 
 const milestones = [
+  {at:coldPickup,kind:'robot',title:'WP-2108 冷库取货',detail:coldSource+' → CT-01',id:coldBoxId},
+  {at:coldApproved,kind:'inbound',title:'WP-2108 温控复核',detail:'C2 门 · 随货探头复核通过',id:coldBoxId},
+  {at:coldStaged,kind:'robot',title:'WP-2108 到达暂存位',detail:'CT-01 → A-2-01',id:coldBoxId},
   ...jobs.flatMap(j=>[
     { at:j.pick, kind:'inbound', title:j.box.code+' 出库复核',detail:j.box.bayCode+' · '+agvFor(j),id:j.id },
     { at:j.lift, kind:'robot', title:agvFor(j)+' 接取 '+j.box.code, detail:j.box.bayCode+' → '+j.box.truckSlotLabel,id:j.id },
@@ -146,13 +154,23 @@ const milestones = [
 ].sort((a,b)=>b.at-a.at);
 
 export function snapshotAt(t:number,day:number) {
-  const work=workAt(Math.min(t,duration));
-  const trucks=TRUCK_UNITS.map((truck,i)=>vehicle(truck,i,t,day));
-  const units=jobs.map(job=>robot(job,Math.min(t,duration)));
-  const boxes=BOX_CATALOG.map(box=>shipment(box,t,trucks));
+  const wave=Math.max(0,t);
+  const transfer=t<0 ? coldTransferAt(t):undefined;
+  const work=workAt(Math.min(wave,duration));
+  const trucks=TRUCK_UNITS.map((truck,i)=>vehicle(truck,i,wave,day));
+  const units=jobs.map(job=>robot(job,Math.min(wave,duration)));
+  const boxes=BOX_CATALOG.map(box=>{
+    const row=shipment(box,wave,trucks);
+    if(!transfer || box.id!==coldBoxId || transfer.staged) return row;
+    return {...row,locationLabel:transfer.holder+' · '+transfer.phase,bayCode:undefined,rackId:undefined};
+  });
   const racks=RACK_ZONES.map(rack=>{
     const bays=rack.bays.map(bay=>{
       const job=bay.boxId ? jobFor(bay.boxId) : undefined;
+      if (transfer && !transfer.staged && bay.boxId===coldBoxId) {
+        const {id,row,col,bayCode}=bay;
+        return {id,row,col,bayCode,status:'empty' as const,updatedAt:stamp(t)};
+      }
       if (!job || t<job.lift) return bay;
       if (t<job.loaded) return {...bay,outgoing:true};
       const {id,row,col,bayCode}=bay;
@@ -166,11 +184,27 @@ export function snapshotAt(t:number,day:number) {
   const events:ActivityEvent[]=milestones.filter(event=>event.at<=t).map(e=>({
     id:'wave-'+e.id+e.at, kind:e.kind as ActivityEvent['kind'], time:timeText(clockAt(e.at)), at:day+clockAt(e.at)*1000,
     title:e.title,detail:e.detail,targetId:e.id, targetView:e.id.startsWith('trk')?'truck':'box',
+    ...(e.at<0?{scene:{area:'cold' as const,at:e.at}}:{}),
   }));
   for(const task of work) for(const event of task.events) {
     const {id,at,done,phase,from,to}=event;
     events.push({id:'handoff-'+id+'-'+at,kind:'robot',time:timeText(clockAt(at)),at:day+clockAt(at)*1000,
       title:id+' · '+(done?'作业完成':phase),detail:from===to?to+' · '+phase:from+' → '+to,handoff:{id,at}});
+  }
+  if(t>=weighAt) {
+    events.push({id:'wb-01',kind:'truck',time:timeText(clockAt(weighAt)),at:day+clockAt(weighAt)*1000,
+      title:'TRK-03 入园过磅',detail:'东门岗 · '+inboundGrossKg+' kg',scene:{area:'gate',at:weighAt}});
+  }
+  for(const [name,at] of qualitySteps) {
+    if(t<at || !['扫码质检','判定','入位'].includes(name)) continue;
+    const qc=qualityAt(at);
+    events.push({id:'qc-'+at,kind:'inbound',time:timeText(clockAt(at)),at:day+clockAt(at)*1000,
+      title:'退货质检 · '+name,detail:qc.done?'回库 '+qc.restocked+' 件 · 隔离 '+qc.isolated+' 件':qc.phase,
+      scene:{area:'quality',at}});
+  }
+  for(const event of coldEventsAt(t)) {
+    events.push({id:event.id,at:day+clockAt(event.at)*1000,time:event.time,kind:'truck',
+      targetView:'box',targetId:coldBoxId,title:'WP-2108 · '+event.title,detail:event.temperature.toFixed(1)+' ℃ · TRK-02'});
   }
   events.sort((a,b)=>b.at!-a.at!);
   // The seed covers the eight hours ending at the start of this wave. Count

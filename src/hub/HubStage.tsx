@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronRight, ChevronLeft, Snowflake, Building2, Bot, Boxes, Focus, Grid3X3, Layers, MapPin, Minus, Package, Pause, Play, Plus,
   RotateCcw, Route, ScanLine, Tags, Truck, Warehouse, X, Forklift, Container, Factory } from 'lucide-react';
 import type { Destination } from '../data/operations';
@@ -10,16 +10,21 @@ import { equipment, stationRows } from './equipment';
 import { cueTime, elapsedText as formatTime, isWorkId, taskOf, tasks, type WorkId } from './work';
 import type { mountHub } from './scene';
 import { YardPanel, YardFleet } from './YardPanel';
+import { coldTransferStart } from './coldTransfer';
+import { roomProbe, panelView, exterior } from './site';
+import { qualityAt } from './quality';
 import './hub.css';
 
-const outsideModes=new Set<HubView>(['park','all','cold','yard']);
-const modes = [['park','园区全景',Building2],['all','全仓',Warehouse],['yard','车辆作业',Truck],['reserve','立体库',Container],['storage','货架',Boxes],
+const OperationsPanel=lazy(()=>import('./OperationsPanel'));
+const outsideModes=new Set<HubView>(['park','all','cold','yard','gate','quality','shipping']);
+const modes = [['park','园区全景',Building2],['all','全仓',Warehouse],['yard','车辆作业',Truck],['gate','门岗',ScanLine],['quality','质检中心',Factory],['reserve','立体库',Container],['storage','货架',Boxes],
   ['intake','分拣包装',ScanLine],['staging','集货',Forklift],['shipping','月台',Truck],['cold','冷链库',Snowflake]] as const;
 const icons={box:Package,rack:Boxes,agv:Bot,truck:Truck,equipment:Factory,intake:Package,work:Package};
 const names={box:'货物',rack:'货架',agv:'机器人',truck:'车辆'};
 interface Props {
   hub: Hub;
   launchMap?:()=>void;
+  onTransport:(truckId:string,at:number,boxId:string)=>void;
   onGo:(target:Destination)=>void;
   onTrace:(id:string)=>void;
 }
@@ -98,7 +103,7 @@ function Comparison({hub,close}:{hub:Hub;close:()=>void}) {
   </section>;
 }
 
-function Inspector({hub,onGo,onTrace,close}:Props & {close:()=>void}) {
+function Inspector({hub,onGo,onTrace,close}:Omit<Props,'onTransport'> & {close:()=>void}) {
   const target=hub.selection!;
   if(target.view==='truck') return <YardPanel hub={hub} onGo={onGo} close={close}/>;
   if(target.view==='work') return <WorkInfo id={target.id} hub={hub} close={close} onTrace={onTrace}/>;
@@ -188,7 +193,7 @@ function Inspector({hub,onGo,onTrace,close}:Props & {close:()=>void}) {
   </section>;
 }
 
-export function HubStage({hub,onGo,onTrace,launchMap}:Props) {
+export function HubStage({hub,onGo,onTrace,onTransport,launchMap}:Props) {
   const ref=useRef(hub);
   const canvas=useRef<HTMLCanvasElement>(null),layer=useRef<HTMLDivElement>(null),tip=useRef<HTMLDivElement>(null);
   const api=useRef<Awaited<ReturnType<typeof mountHub>>>(undefined);
@@ -221,17 +226,18 @@ export function HubStage({hub,onGo,onTrace,launchMap}:Props) {
   },[retry]);
   const change=hub.showArea;
   const outside=hub.view==='park'||hub.view==='yard';
+  const panel=panelView(hub.view);
   const portal=outside?'all':hub.view==='all'?'cold':null;
   const compare = hub.comparing && !selection;
   const localTags:Partial<Record<HubView,HubTarget[]>>={
     park:snapshot.trucks.filter(t=>!t.yard?.departed).map(truck=>({view:'truck',id:truck.id})),
-    cold:[],
+    cold:[], quality:[], gate:[], outbound:[], queue:[],
     reserve:[{view:'equipment',id:'sc-01'},{view:'equipment',id:'sc-02'}],
     intake:[{view:'equipment',id:'p-01'},{view:'equipment',id:'p-02'},
       {view:'work',id:'IN-06'},{view:'work',id:'IN-02'}],
     staging:[{view:'equipment',id:'fl-01'},{view:'equipment',id:'buffer'},{view:'equipment',id:'pt-01'}],
     yard:snapshot.trucks.map(truck=>({view:'truck',id:truck.id})),
-    shipping:snapshot.trucks.map(truck=>({view:'truck',id:truck.id})),
+    shipping:[],
   };
   const tags:HubTarget[]=compare ? hub.group.map((id):HubTarget=>isWorkId(id)?{view:'work',id}:{view:'box',id}) : localTags[hub.view] ?? [
     ...jobs.map(j=>({view:'box' as const,id:j.id})),
@@ -240,7 +246,7 @@ export function HubStage({hub,onGo,onTrace,launchMap}:Props) {
   ];
   return <div className="hub-field" data-state={status} data-area={hub.view}>
     <canvas ref={canvas} key={retry} tabIndex={status==='ready'?0:-1} aria-label="全仓三维仿真"
-      aria-description="拖动旋转，右键平移，滚轮缩放。点击厂房进入全仓，再点冷链库进入内部。按 Esc 返回上一级。点击货物或设备查看数据，方向键和加减键控制视角。" />
+      aria-description="拖动旋转，右键平移，滚轮缩放。点击厂房进入全仓，选择东门岗、装卸口、冷链库或退货质检中心查看作业。按 Esc 返回上一级。点击货物或设备查看数据，方向键和加减键控制视角。" />
     {status==='loading' && <div className="hub-warm"><span/>正在载入三维仓库…</div>}
     {status==='flat' && <>
       <div className="hub-flat">
@@ -258,6 +264,19 @@ export function HubStage({hub,onGo,onTrace,launchMap}:Props) {
         {outside?<Warehouse size={16}/>:<Snowflake size={15}/>}
         <strong>{outside?'浦东中心仓':'冷链库'}</strong><span>进入<ChevronRight size={13}/></span>
       </button>}
+      {outside&&!compare&&<>
+        <button className="hub-portal" data-view="entrance" data-id="quality" aria-label="进入退货质检中心"
+          hidden onClick={()=>change('quality')}><Factory size={15}/>退货质检中心<ChevronRight size={14}/></button>
+        <button className="hub-portal" data-view="entrance" data-id="gate" aria-label="进入东门岗"
+          hidden onClick={()=>change('gate')}><ScanLine size={15}/>东门岗<ChevronRight size={14}/></button>
+      </>}
+      {hub.view==='shipping'&&[0,1,2].map(i=><button key={i} className="hub-pin" data-view="berth"
+        data-id={i} hidden aria-pressed={hub.dockLane===i} onClick={()=>change('shipping',false,i)}>D0{i+1}</button>)}
+      {hub.view==='quality'&&hub.time>=91&&qualityAt(hub.time).items.map(item=><button key={item.id} className="hub-pin"
+        data-view="qc" data-id={item.id} hidden onClick={()=>hub.seek(item.inspected?104:95)}>{item.id} · {item.result}</button>)}
+      {hub.view==='cold'&&hub.time>=0&&[1,2,3].map(n=><button key={n} className="hub-pin" data-view="sensor"
+        data-id={n} hidden onClick={()=>hub.inspect({view:'fixture',id:'ColdAir'+n,label:'冷风机 EV-0'+n+' · 双风扇运行'})}>
+        <Snowflake size={13}/>{roomProbe(n,hub.time)} ℃</button>)}
       {tags.map((d,i)=>{
         const Icon=icons[d.view];
         const cargo=snapshot.boxes.find(b=>b.id===d.id);
@@ -268,9 +287,9 @@ export function HubStage({hub,onGo,onTrace,launchMap}:Props) {
     </div>
     <div className="hub-tip" hidden ref={tip}/>
     {status==='ready' && <div className="hub-cameras" role="group" aria-label="仓库视角">
-      {modes.filter(([id])=>outside||hub.view==='cold'?outsideModes.has(id):id!=='yard').map(([id,title,Icon])=>{
+      {modes.filter(([id])=>outside||panel?outsideModes.has(id):!['gate','yard','quality'].includes(id)).map(([id,title,Icon])=>{
         const back=id==='all'&&hub.view==='cold'?'返回全仓':id==='park'&&hub.view!=='park'?'返回园区':null;
-        return <button className="hub-mode" key={id} aria-pressed={hub.view===id&&!hub.following&&!compare}
+        return <button className="hub-mode" key={id} aria-pressed={(hub.view===id||id==='gate'&&exterior(hub.view)&&!outside)&&!hub.following&&!compare}
           onClick={()=>change(id)}>{back?<ChevronLeft size={14}/>:<Icon size={14}/>}{back??title}</button>;
       })}
       <button className="hub-mode hub-trip-button" title="跳至出园后，查看运输地图" onClick={launchMap}><Route size={14}/>在途运输</button>
@@ -287,8 +306,8 @@ export function HubStage({hub,onGo,onTrace,launchMap}:Props) {
       <div className="hub-time">
         <button title={hub.time===duration?'继续进入在途运输':hub.paused?'继续作业':'暂停作业'} aria-label={hub.paused?'继续仿真':'暂停仿真'} onClick={hub.toggle}>
           {hub.paused?<Play size={13} fill="currentColor"/>:<Pause size={13} fill="currentColor"/>}</button>
-        <span className="tabular">{formatTime(hub.time)} <small>/ {formatTime(duration)}</small></span>
-        <input type="range" min={0} max={duration} step=".1" value={hub.time} aria-label="全仓仿真进度"
+        <span className="tabular">{hub.time<0?'−'+formatTime(-hub.time):formatTime(hub.time)} <small>/ {formatTime(duration)}</small></span>
+        <input type="range" min={hub.view==='cold'?coldTransferStart:0} max={duration} step=".1" value={hub.time} aria-label="全仓仿真进度"
           onChange={e=>hub.seek(Number(e.target.value))}/>
         <select aria-label="仿真速度" value={hub.speed} onChange={e=>hub.setSpeed(Number(e.target.value))}>
           {[.25,.5,1,2,4].map(v=><option key={v} value={v}>{v}×</option>)}</select>
@@ -310,9 +329,11 @@ export function HubStage({hub,onGo,onTrace,launchMap}:Props) {
         <button title="重置视角" aria-label="重置全仓视角" onClick={()=>change(hub.view)}><RotateCcw size={15}/></button>
       </div>}
     </div>
-    {hub.view==='cold' && !selection && status==='ready' &&
+    {panel && !selection && !compare && status==='ready' &&
+      <Suspense fallback={null}><OperationsPanel hub={hub} onGo={onGo} onTrace={onTrace} onTransport={onTransport}/></Suspense>}
+    {hub.view==='cold' && !selection && status==='ready' && hub.fixture &&
       <div className="cold-summary"><Snowflake size={16}/><strong>冷链库</strong>
-        <span>{hub.fixture?.label??'6 排货架 · 90 个托位'}</span><small>布置示例</small>
+        <span>{hub.fixture.label}</span>
         {hub.fixture&&<button aria-label="取消选中冷库设施" onClick={()=>hub.inspect(null)}><X size={14}/></button>}</div>}
     {(hub.view==='yard' || hub.view==='park' && hub.yardTour) && !selection && !compare && status==='ready' && <YardFleet hub={hub}/>}
     {compare && status==='ready' && <Comparison hub={hub} close={()=>change('all')}/>}

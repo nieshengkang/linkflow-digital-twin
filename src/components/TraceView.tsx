@@ -1,11 +1,14 @@
 import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   ArrowLeft, ArrowUpRight, Bot, Boxes, Check, ChevronRight,
-  ClipboardList, Clock3, MapPin, Package, Play, Route, Search, Truck, UserRound, X,
+  ClipboardList, Clock3, MapPin, Package, Play, Route, Search, Snowflake, Truck, UserRound, X,
 } from 'lucide-react';
 import { TRUCK_INTERIOR_RECT } from '../data/mockData';
 import type { Snapshot } from '../hub/snapshot';
 import { jobFor } from '../hub/plan';
+import { coldHistoryAt, coldTimes, coldTruckId, hasColdLogger } from '../hub/coldChain';
+import { coldSource } from '../hub/coldTransfer';
+import { ColdInfo } from './ColdInfo';
 import { cargoPhase, stageNames, stepState, traceFilters, type TraceState } from '../data/journey';
 import { search } from '../data/search';
 import type { Destination } from '../data/operations';
@@ -16,6 +19,8 @@ import { MapLink, roadTrip, UnloadReplay, type OpenTransport } from './DeliveryI
 import './trace.css';
 
 interface Props {
+  time?: number;
+  onCold?: (at: number) => void;
   snapshot: Snapshot;
   onTransport?: OpenTransport;
   onLocate: () => void;
@@ -141,17 +146,21 @@ function StageStrip({ snapshot, steps, selected, onSelect, parcel, rackImage, bo
   );
 }
 
-function LinkedObjects({ box, onGo, snapshot }: { snapshot: Snapshot; box: CargoBox; onGo: Props['onGo'] }) {
+function LinkedObjects({ box, onGo, snapshot, time, onCold }: { box: CargoBox } & Pick<Props, 'onGo' | 'snapshot' | 'time' | 'onCold'>) {
   const unit = snapshot.units.find(item => item.linkedBoxId === box.id);
   const truck = snapshot.trucks.find(item => item.id === box.truckId);
   const unloaded = truck?.slots.find(slot => slot.boxId === box.id)?.unloaded;
   const source = jobFor(box.id)?.box ?? box;
   const rack = snapshot.racks.find(item => item.id === source.rackId);
   const leftBay = !box.bayCode || rack?.bays.find(bay => bay.bayCode === box.bayCode)?.outgoing;
+  const cold = time !== undefined && hasColdLogger(box.id, truck?.id);
   return (
     <div className="trace-links">
+      {cold && onCold && <button type="button" onClick={() => onCold(coldTimes.start)}>
+        <Snowflake size={14} />冷库 {coldSource}<ArrowUpRight size={12} />
+      </button>}
       {rack && <button type="button" onClick={() => onGo({ view: 'rack', id: rack.id, position: source.bayCode })}>
-        <Boxes size={14} />{leftBay ? '来源' : '库位'} {source.bayCode}<ArrowUpRight size={12} />
+        <Boxes size={14} />{cold && time < coldTimes.staged ? '预定' : leftBay ? '来源' : '库位'} {source.bayCode}<ArrowUpRight size={12} />
       </button>}
       {unit && <button type="button" onClick={() => onGo({ view: 'agv', id: unit.id })}>
         <Bot size={14} />{unit.code}<ArrowUpRight size={12} />
@@ -163,7 +172,7 @@ function LinkedObjects({ box, onGo, snapshot }: { snapshot: Snapshot; box: Cargo
   );
 }
 
-export function TraceView({ snapshot, onLocate, onWork, onTransport, dateStr, boxId, state, onStart, events, onUpdate, onGo, backTitle, onBack }: Props) {
+export function TraceView({ snapshot, onLocate, onWork, onTransport, onCold, time, dateStr, boxId, state, onStart, events, onUpdate, onGo, backTitle, onBack }: Props) {
   const { items, open } = useContext(IssueContext);
   const box = snapshot.boxes.find(item => item.id === boxId) ?? snapshot.boxes[0];
   const truck = snapshot.trucks.find(t => t.id === box.truckId);
@@ -178,9 +187,12 @@ export function TraceView({ snapshot, onLocate, onWork, onTransport, dateStr, bo
   const rackImage = snapshot.racks.find(r => r.id === (jobFor(box.id)?.box ?? box).rackId)?.image;
   const related = items.filter(issue => issue.targets.some(target => target.id === box.id));
   const changes = events.filter(event => related.some(issue => issue.id === event.issueId));
+  const cold = time !== undefined && hasColdLogger(box.id, truck?.id);
+  const measurements = cold ? coldHistoryAt(time) : [];
+  const openMeasurement = onTransport && ((at: number) => onTransport(coldTruckId, at, box.id));
   // Both clocks are on the same business day. Stable sorting keeps same-second
   // edits in descending sequence order and equal-minute stages in reverse flow order.
-  const history = [...changes, ...steps.slice(0, latest + 1).reverse()]
+  const history = [...changes, ...measurements, ...steps.slice(0, latest + 1).reverse()]
     .sort((a, b) => b.time.localeCompare(a.time));
   const pending = !step.done && !step.current;
   const select = (i: number) => onUpdate({ ...state, stage: steps[i].id });
@@ -241,21 +253,30 @@ export function TraceView({ snapshot, onLocate, onWork, onTransport, dateStr, bo
               {step.id === 'sign' && trip?.receipt ? (
                 <p className="trace-receipt">电子回单 <b>{trip.receipt.id}</b> · 整车实收 {trip.receipt.count} 箱</p>
               ) : <p className="trace-description">{step.node}</p>}
+              {cold && <ColdInfo time={time} compact onSeek={openMeasurement} />}
               <div className="stage-details">
                 <div><span><Clock3 size={13} />{pending ? '计划时间' : step.done ? '完成时间' : '开始时间'}</span><b>{step.time || '待安排'}</b></div>
                 <div><span><MapPin size={13} />{step.id === 'dispatch' ? '目的地' : '作业位置'}</span><b>{step.place}</b></div>
                 <div><span><UserRound size={13} />{step.id === 'sign' ? '签收人' : '执行人 / 设备'}</span><b>{step.operator}</b></div>
               </div>
               {truck && step.id === 'unload' && <UnloadReplay truck={truck} boxId={box.id} open={onTransport} />}
-              <LinkedObjects snapshot={snapshot} box={box} onGo={onGo} />
+              <LinkedObjects snapshot={snapshot} box={box} onGo={onGo} time={time} onCold={onCold} />
             </section>
             <section className="glass-card trace-log">
               <div className="trace-panel-head">
                 <h2><ClipboardList size={16} />作业记录</h2>
                 <span>最新在前</span>
               </div>
-              <div className="trace-events" key={box.code + '-' + latest + '-' + (changes[0]?.id ?? '')}>
-                {history.map(event => 'kind' in event ? (
+              <div className="trace-events" key={box.code + '-' + latest + '-' + (changes[0]?.id ?? '') + '-' + measurements.length}>
+                {history.map(event => 'temperature' in event ? (
+                  <button key={event.id} type="button" disabled={event.at < 0 ? !onCold : !openMeasurement}
+                    onClick={() => (event.at < 0 ? onCold : openMeasurement)?.(event.at)}
+                    title={event.title + (event.at < 0 ? ' · 三维回看' : ' · 在地图中回看')}
+                    className={'trace-event temperature' + (event.at < 0 || event.id === 'cold-clear' ? ' cleared' : '')}>
+                    <time>{event.time}</time><b>{event.at < 0 ? '冷库' : '温控'}</b>
+                    <span>{event.temperature.toFixed(1)} ℃ · {event.title}</span><ArrowUpRight size={13} />
+                  </button>
+                ) : 'kind' in event ? (
                   <button key={event.id} type="button" onClick={() => open(event.issueId)} className="trace-event operation">
                     <time>{event.time.slice(0, 5)}</time><b>调度</b><span>{event.title}</span><ArrowUpRight size={13} />
                   </button>

@@ -1,6 +1,7 @@
 import type { Point, Pose } from './plan.ts';
 import { slotPose } from './plan.ts';
 import { mix, move } from './timing.ts';
+import { qualityPoses } from './quality.ts';
 
 // RT-03 is a returnable cage. It travels in an unallocated position and
 // never contributes to outbound order counts or shipped quantities.
@@ -33,8 +34,12 @@ function cagePose(t:number,grip:Point,x:number):Pose {
   return {p:t < landing ? grip : [x,deckY,laneZ],yaw:0};
 }
 
+export function returnPose(t:number):Pose {
+  return cagePose(t,hook(t),shuttleX(t));
+}
+
 export function returnPoint(t:number):Point {
-  return cagePose(t,hook(t),shuttleX(t)).p;
+  return returnPose(t).p;
 }
 
 export function returnAt(t:number) {
@@ -50,13 +55,15 @@ export function returnAt(t:number) {
 export function returnPoses(t:number):Record<string,Pose> {
   const grip = hook(t), [x,y,z] = grip;
   const cartX = shuttleX(t);
+  const cage = cagePose(t,grip,cartX);
   const lock = move(t,59.6,pickup)-move(t,landing,70.4);
   const poses:Record<string,Pose> = {
     Crane3: {p:[x,0,laneZ]},
     Trolley3: {p:[x,5.686,z]},
     Winch3: {p:[x,5.62,z],scale:[1,5.62-y-.91,1]},
     Grip3: {p:grip},
-    'RT-03': cagePose(t,grip,cartX),
+    'RT-03': cage,
+    ...qualityPoses(t,cage),
     ReturnShuttle: {p:[cartX,0,laneZ]},
   };
   for (const side of [-1,1]) {

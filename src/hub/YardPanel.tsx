@@ -56,6 +56,8 @@ export function YardPanel({hub,onGo,close}:Props) {
         })}
       </div>
       <div className="hub-links">
+        {lane===2?<button onClick={()=>hub.showArea('quality')}>质检中心</button>:
+          <button onClick={()=>hub.showArea('shipping',false,lane)}>月台</button>}
         <button onClick={()=>hub.followTruck(id,0,true)}><Play size={13}/>演示车次</button>
         {cage ? <button onClick={()=>rt?hub.followTruck(id):hub.followTruck(id,undefined,false,'RT-03')}>
           <Package size={13}/>{rt?'跟随车辆':'追踪 RT-03'}</button>:

@@ -1,4 +1,5 @@
 import { yardPoses, onTruck, docks, parkX } from './yard.ts';
+import { coldTransferAt, coldTransferPoses } from './coldTransfer.ts';
 import { returnPoses } from './returnLoad.ts';
 export { arrivals, departures, docks, parkX, exitTime } from './yard.ts';
 import { packingPoses, packAt } from './packing.ts';
@@ -83,6 +84,7 @@ export function hoist(job: Job, t: number): Point {
 }
 
 export function cargoPoint(box: CargoBox, t: number): Point {
+  if(t<0 && box.id==='wp-2108') return coldTransferAt(t).p;
   const job = jobFor(box.id);
   if (job && t>=job.lift && t<job.loaded) {
     if (t >= job.handoff) return hoist(job,t);
@@ -131,7 +133,9 @@ export function tote(i: number, t: number): Pose {
     yaw: (back ? Math.PI : 0)-phi };
 }
 
-export function posesAt(t: number) {
+export function posesAt(time: number) {
+  // During cold dispatch the outbound wave is parked at its initial pose.
+  const t=Math.max(time,0);
   const poses: Record<string, Pose> = { ...reservePoses(t), ...packingPoses(t), ...forkliftPoses(t), ...yardPoses(t), ...returnPoses(t) };
   for (let i=0;i<3;i++) {
     // The third hoist handles RT-03 via returnPoses.
@@ -162,5 +166,9 @@ export function posesAt(t: number) {
     poses[box.code]=job && t<job.loaded ? {p:cargoPoint(box,t),yaw:0} : slotPose(box.truckSlotLabel!,t);
   }
   for (let i=0;i<intakeCount;i++) poses['Tote'+i]=tote(i,t);
-  return poses;
+  if(time<0) {
+    const {p,yaw}=coldTransferAt(time);
+    poses['WP-2108']={p,yaw};
+  }
+  return Object.assign(poses,coldTransferPoses(time));
 }

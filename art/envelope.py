@@ -41,7 +41,19 @@ def _siding(name, start, end, bottom=0, windows=True):
     bx,bz = end
     length = math.hypot(bx-ax,bz-az)
     m = Part(name,SHELL,((ax+bx)/2,0,(az+bz)/2))
-    m.box(cladding,0,(EAVES+bottom)/2,-.102,length,EAVES-bottom,.204)
+    # Leave a true high-level opening for the protected QC transfer track.
+    portal = name == 'FrontCladding'
+    a,b = 5.26-(ax+bx)/2,7.54-(ax+bx)/2
+    spans = [(-length/2,a),(b,length/2)] if portal else [(-length/2,length/2)]
+    for l,r in spans:
+        m.box(cladding,(l+r)/2,(EAVES+bottom)/2,-.102,r-l,EAVES-bottom,.204)
+    if portal:
+        for lo,hi in ((0,2.84),(5.55,EAVES)):
+            m.box(cladding,(a+b)/2,(lo+hi)/2,-.102,b-a,hi-lo,.204)
+        for x in (a,b):
+            m.box(reveal,x,4.195,.02,.115,2.836,.341)
+        for y in (2.84,5.55):
+            m.box(reveal,(a+b)/2,y,.02,2.397,.103,.341)
     if bottom == 0:
         m.box(reveal,0,.68,.028,length,1.36,.08)
         m.box(curb,0,.164,.086,length,.324,.122)
@@ -50,13 +62,14 @@ def _siding(name, start, end, bottom=0, windows=True):
     bays = max(1,round(length/6.5))
     for j in range(bays*5):
         x = length*(j/(bays*5)-.5)
-        y = max(1.4,bottom)
+        y = 5.55 if portal and a-.16<x<b+.16 else max(1.4,bottom)
         m.box(trim,x,(16.26+y)/2,.007,.032,16.26-y,.018)
         if j%5 == 0:
             m.box(white,x+.06,(EAVES+y)/2,.063,.16,EAVES-y,.15)
     for h in (4.54,9.37,14.82):
         if h>bottom:
-            m.box(trim,0,h,.015,length,.043,.037)
+            for l,r in spans if portal and h<5.55 else [(-length/2,length/2)]:
+                m.box(trim,(l+r)/2,h,.015,r-l,.043,.037)
     if windows:
         for i in range(bays):
             w = length/bays
@@ -136,9 +149,9 @@ def _front():
             m.cyl(reveal,x,y,.472,.111,.076,count=10)
             m.box(reveal,x,y,.244,.087,.081,.394)
     # A mullioned, projecting glass entrance with separate fixed sidelights.
-    m.box(fascia,9.669,2.737,.343,11.361,5.473,.719)
-    _window(m,9.669,2.772,11.025,5.063,8,.713)
-    for x in (4.076,15.262):
+    m.box(fascia,11.642,2.737,.343,7.388,5.473,.719)
+    _window(m,11.642,2.772,7.052,5.063,5,.713)
+    for x in (8.024,15.262):
         m.box(white,x,2.654,.762,.327,5.308,.418)
     for s in sides:
         x = 10.055+.829*s
@@ -147,11 +160,11 @@ def _front():
         m.box(steel,10.055+s*.165,1.308,1.103,.058,1.087,.094)
         m.box(white,x,1.227,1.075,1.493,.101,.021)
         for k in range(3):
-            m.box(trim,10.055+4.258*s,3.658,1.11+k*1.14,.114,.182,1.191)
-        m.strut(steel,(10.055+4.258*s,5.534,.526),(10.055+4.258*s,3.88,3.644),.069)
-    for y,h,key,w in ((3.712,.118,iron,10.791),(3.836,.173,enamel,10.873),(3.967,.09,white,10.988)):
-        m.box(key,10.055,y,2.192,w,h,3.782)
-    m.box(lamp,10.055,3.638,3.819,9.932,.049,.096)
+            m.box(trim,12.047+3*s,3.658,1.11+k*1.14,.114,.182,1.191)
+        m.strut(steel,(12.047+3*s,5.534,.526),(12.047+3*s,3.88,3.644),.069)
+    for y,h,key,w in ((3.712,.118,iron,6.891),(3.836,.173,enamel,6.973),(3.967,.09,white,7.088)):
+        m.box(key,12.047,y,2.192,w,h,3.782)
+    m.box(lamp,12.047,3.638,3.819,6.482,.049,.096)
     m.box(green,10.055,3.247,.945,.781,.149,.218)
     m.finish()
     lettering('ENTRANCE',SHELL,(10.055,3.822,21.946),2.161,.167,paint)
@@ -320,20 +333,20 @@ def _grounds():
     for x in range(-25,11,2):
         p.box(mortar,x,.089,30.46,.022,.008,1.397)
     # Planter beds and benches frame a straight approach to the lobby.
-    for x,z,w,d in [(-6.063,24.988,19.573,5.757),(14.294,25.177,3.741,5.629),
+    for x,z,w,d in [(-12.91,24.988,5.943,5.757),(14.294,25.177,3.741,5.629),
                     (-22.953,25.117,4.738,6.096),(-28.778,-.478,4.273,58.618),
                     (-7.64,34.583,37.28,6.801),(2.54,-34.059,54.982,5.728)]:
         p.box(curb,x,.097,z,w,.177,d)
         p.box(grass,x,.117,z,w-.293,.173,d-.291)
-    for x,w in [(-13.577,4.012),(-6.552,6.834),(.61,4.616),(14.22,3.354)]:
+    for x,w in [(-13.577,4.012),(14.22,3.354)]:
         p.shell(leaves[1],[(.189,w,.914,.126,x,22.912),(.738,w,.913,.184,x,22.912),
                           (.865,w-.093,.781,.171,x,22.912)],2)
-    for x in (-9.321,-2.184,6.439):
+    for x in (-13.684,-10.871):
         for s in sides:
             p.box(reveal,x+.806*s,.216,20.652,.109,.427,.557)
         for j in range(5):
             p.box(paper,x,.458,20.434+j*.121,2.148,.071,.104)
-    for x in (7.306,12.813):
+    for x in (8.873,12.813):
         p.cyl(reveal,x,.403,22.255,.115,.803,count=12)
         p.cyl(lamp,x,.852,22.255,.111,.107,count=12)
         p.cyl(steel,x,.926,22.255,.125,.049,count=12)
@@ -355,8 +368,8 @@ def _grounds():
 
     m = Part('WarehouseGarden',SHELL)
     rng = Random(637)
-    for x,z,s in [(-22.994,25.576,.832),(-14.866,25.58,.765),(-7.187,25.625,.878),
-                  (1.256,25.563,.824),(14.214,25.313,.639),
+    for x,z,s in [(-22.994,25.576,.832),(-14.021,25.58,.765),(-11.43,25.625,.679),
+                  (14.214,25.313,.639),
                   *[(-28.639,k,rng.uniform(.85,1.13)) for k in range(-26,28,9)],
                   *[(k,33.541,rng.uniform(.72,.93)) for k in range(-25,10,10)],
                   *[(k,-34.335,rng.uniform(.93,1.21)) for k in range(-21,29,10)]]:

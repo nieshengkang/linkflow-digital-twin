@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AGV_UNITS, BOX_CATALOG, RACK_ZONES, TRUCK_UNITS } from './data/mockData';
 import { checkTask, initialOperations, operationsAt, issuesFor, setIssue, taskChecks, type Destination, type IssueTab } from './data/operations';
 import type { SearchState } from './data/search';
+import { coldAt, coldTimes } from './hub/coldChain';
 import { useHub } from './hub/useHub';
 import { TransportView } from './transit/TransportView';
 import { clockAt, journeyEnd, previewAt, routes } from './transit/schedule';
@@ -61,6 +62,9 @@ const initialTime=initialRoute && (savedTime>=0 && savedTime<=journeyEnd?savedTi
   initialRoute.unloadAt+Math.max(0,initialRoute.manifest.indexOf(requestedBox??''))+.5:
   params.get('stage')==='signed'?initialRoute.signAt:previewAt);
 const building=params.get('scene');
+const areas=['cold','quality','gate','queue','outbound','shipping'] as const;
+const startArea=areas.find(a=>a===building) ?? (building==='hall'?'all':'park');
+const sceneAt=!code && !yardQuery && startArea!=='park' && savedTime>=(startArea==='cold'?coldTimes.start:0) && savedTime<=yardEnd?savedTime:undefined;
 const initialYard = !code && !initialRoute && (yardQuery==='all' || TRUCK_UNITS.some(t=>t.id===yardQuery)) ? yardQuery : undefined;
 const replayHome: Screen = {
   ...home, truckId: replayTruck, slot: slotCode, rackId: replayRack, bay: bayCode, boxId: shipmentId,
@@ -88,8 +92,8 @@ export default function App() {
   const savedScreens = useRef<Screen[]>([home, { ...home, view: 'trace' }]);
   const player = usePlayback(code === archive.code, !!screen.panel);
   const projection = player.active ? project(player.frame) : undefined;
-  const hub=useHub(player.active || !!screen.panel,initialYard,initialTime,!!initialRoute && (Number.isFinite(savedTime)||params.has('stage')),
-    building==='hall'?'all':building==='cold'?'cold':'park',screen.view==='home' && !screen.transport);
+  const hub=useHub(player.active || !!screen.panel,initialYard,initialTime??sceneAt,sceneAt!==undefined || !!initialRoute && (Number.isFinite(savedTime)||params.has('stage')),
+    startArea,screen.view==='home' && !screen.transport);
   const data = projection ?? hub.snapshot;
   const metrics = hub.snapshot.dashboard;
   const dashboard = projection?.dashboard ?? metrics;
@@ -104,7 +108,8 @@ export default function App() {
   const yardCode = !traceCode && !transportCode && screen.view==='home' && hub.time<=yardEnd && (hub.view==='yard'||hub.view==='park'&&screen.focus) ?
     (hub.selection?.view==='truck'?hub.selection.id.toUpperCase():'all') : null;
   const roomCode = !transportCode && !traceCode && screen.view==='home' && hub.time<=yardEnd &&
-    hub.view!=='park' && hub.view!=='yard' ? hub.view==='cold'?'cold':'hall':null;
+    hub.view!=='park' && hub.view!=='yard' ? areas.find(a=>a===hub.view)??'hall':null;
+  const sceneTime=roomCode && hub.paused?String(Number(hub.time.toFixed(4))):null;
   useEffect(() => {
     const url = new URL(window.location.href);
     if(roomCode) url.searchParams.set('scene',roomCode);
@@ -116,15 +121,15 @@ export default function App() {
       url.searchParams.delete('transport');
       if(tripQuery || window.location.search.includes('transport=')) url.searchParams.delete('box');
     }
-    if(transportAt) url.searchParams.set('at',transportAt);
-    else if(tripQuery||window.location.search.includes('transport=')) url.searchParams.delete('at');
+    if(transportAt || sceneTime) url.searchParams.set('at',(transportAt || sceneTime)!);
+    else url.searchParams.delete('at');
     if(transportCode) url.searchParams.delete('stage');
     if(yardCode) url.searchParams.set('yard',yardCode);
     else url.searchParams.delete('yard');
     if (traceCode) url.searchParams.set('trace', traceCode);
     else url.searchParams.delete('trace');
     window.history.replaceState(window.history.state, '', url);
-  }, [traceCode,yardCode,roomCode,transportCode,tripBox,transportAt]);
+  }, [traceCode,yardCode,roomCode,transportCode,tripBox,transportAt,sceneTime]);
   const startReplay = () => {
     savedScreens.current = screens;
     savedOperations.current = operations;
@@ -137,7 +142,13 @@ export default function App() {
     setScreens(savedScreens.current);
   };
   const visible=operationsAt(operations,metrics.nowMs);
-  const issues = player.active?[]:issuesFor(visible).map(issue=>{
+  const cold=coldAt(hub.time);
+  const since=hub.time<coldTimes.warning?undefined:metrics.nowMs+(clockAt(coldTimes.warning)-clockAt(hub.time))*1000;
+  const issues = player.active?[]:issuesFor(visible,since).map(issue=>{
+    if(issue.id==='cold-excursion') {
+      const detail=cold.recovered?'已恢复，超温持续 '+cold.minutes+' 分钟':'当前 '+cold.temperature.toFixed(1)+' ℃';
+      return {...issue,urgent:cold.alert,description:detail+'，峰值 '+cold.peak.toFixed(1)+' ℃。请核对 TRK-02 的温控记录。'};
+    }
     const truck=data.trucks[0], reserved=truck.slots.filter(s=>s.state==='reserved').length;
     if(issue.id==='dock' && truck.yard?.departed) return {...issue,description:truck.code+' 已发运 '+truck.transport!.manifest.length+' 箱，请核对原装车接驳记录。'};
     if(issue.id==='replenish' && data.trucks[2].yard?.departed) return {...issue,description:'TRK-03 已结束园区作业。请确认 C 区空托盘下一波补货安排。'};
@@ -202,6 +213,12 @@ export default function App() {
       hub.pick({view:'box',id:transfer.key},true);
     } else hub.followTruck(truckId,at,false,transfer?.key==='rt-03'?'RT-03':undefined);
     setScreens(stack=>[...stack.slice(-15),{...home,focus:true,truckId,boxId:screen.boxId}]);
+  }
+  function locateSite(area:'cold'|'quality'|'gate',at:number) {
+    hub.showArea(area);
+    hub.seek(at);
+    setScreens(stack=>[...stack.slice(-15),{...home,focus:true,truckId:area==='cold'?'trk-02':screen.truckId,
+      boxId:area==='cold'?'wp-2108':screen.boxId}]);
   }
   function locateWork(id:WorkId,at?:number) {
     hub.followWork(id,at);
@@ -273,6 +290,7 @@ export default function App() {
     : screen.view === 'box' || (!projection && screen.view === 'trace') ? { view:'box', id:screen.boxId }
     : screen.view === 'truck' ? { view:'truck', id:screen.truckId, position:screen.slot } : undefined;
   const locateLive = !projection && inspected ? () => {
+    if(inspected.view==='box' && inspected.id==='wp-2108' && hub.time<0) return locateSite('cold',hub.time);
     if(hub.time>yardEnd && inspected.view!=='truck') hub.seek(42);
     if(inspected.view==='truck') hub.followTruck(inspected.id,undefined,false,inspected.position);
     else hub.pick(inspected,true);
@@ -339,7 +357,7 @@ export default function App() {
               onOpenAgv={openAgv} onNavigate={open} />
           )}
           {screen.view === 'truck' && (
-            <TruckDetailView {...back} onTransport={projection?undefined:onTransport} boxes={data.boxes} onYard={projection?undefined:locateYard}
+            <TruckDetailView {...back} onSite={projection?undefined:locateSite} time={projection?undefined:hub.time} onTransport={projection?undefined:onTransport} boxes={data.boxes} onYard={projection?undefined:locateYard}
               onSeek={projection?undefined:hub.seek} onLocate={locateLive} onTrace={openTrace} trucks={data.trucks} selectedTruckId={screen.truckId}
               onSelectTruck={truckId => update({ truckId, slot: undefined })}
               selectedSlotId={screen.slot} onSelectSlot={slot => update({ slot })}
@@ -355,7 +373,7 @@ export default function App() {
               onOpenBox={openBox} />
           )}
           {screen.view === 'box' && (
-            <BoxDetailView {...back} onTransport={projection?undefined:onTransport} onLocate={locateLive} onTrace={openTrace} boxes={data.boxes} trucks={data.trucks} units={data.units} selectedBoxId={screen.boxId}
+            <BoxDetailView {...back} time={projection?undefined:hub.time} onTransport={projection?undefined:onTransport} onLocate={locateLive} onTrace={openTrace} boxes={data.boxes} trucks={data.trucks} units={data.units} selectedBoxId={screen.boxId}
               onSelectBox={boxId => update({ boxId, trace: initialTrace })}
               onOpenAgv={id => open('agv', id)}
               onOpenRack={(id, bay) => open('rack', id, bay)}
@@ -369,7 +387,7 @@ export default function App() {
               locate={locateWork} orders={()=>update({workId:undefined})}/>
           )}
           {screen.view === 'trace' && !projection && !screen.workId && (
-            <TraceView {...back} onTransport={onTransport} snapshot={hub.snapshot} onLocate={locateLive!} dateStr={dashboard.dateStr} state={screen.trace} boxId={screen.boxId} onGo={go} events={visibleActions}
+            <TraceView {...back} time={hub.time} onCold={at=>locateSite('cold',at)} onTransport={onTransport} snapshot={hub.snapshot} onLocate={locateLive!} dateStr={dashboard.dateStr} state={screen.trace} boxId={screen.boxId} onGo={go} events={visibleActions}
               onWork={()=>update({workId:taskOf(hub.selection) ?? 'PL-03'})}
               onUpdate={(trace, boxId) => update({ trace, boxId: boxId ?? screen.boxId })}
               onStart={startReplay} />

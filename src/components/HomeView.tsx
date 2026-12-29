@@ -110,7 +110,7 @@ export function HomeView({
           onNavigate('trace',projection.box.id);
         }}/> :
           road?<TransportOverview hub={hub} onTransport={onTransport} truckId={selectedTruck}/>:
-          <HubStage hub={hub} launchMap={()=>{
+          <HubStage hub={hub} onTransport={onTransport} launchMap={()=>{
             if(!trips.length) hub.replayFrom(previewAt);
             onTransport(selectedTruck,undefined,hub.selection?.id);
           }} onGo={onGo} onTrace={id=>onNavigate('trace',id)}/>}
@@ -298,7 +298,8 @@ export function HomeView({
                   type="button"
                   className="feed-item"
                   onClick={() => {
-                    if (ev.handoff) hub.followWork(ev.handoff.id,ev.handoff.at);
+                    if (ev.scene) {hub.showArea(ev.scene.area);hub.seek(ev.scene.at);}
+                    else if (ev.handoff) hub.followWork(ev.handoff.id,ev.handoff.at);
                     else if (ev.issueId) openIssues(ev.issueId);
                     else if (ev.targetView) onNavigate(ev.targetView, ev.targetId);
                     else if (ev.kind === 'robot') onOpenAgv();

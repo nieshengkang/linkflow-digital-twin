@@ -59,7 +59,7 @@ test('全景厂房及外围道路独立于动态节点，切换屋顶不隐藏�
     for(const child of part.children??[]) check(node(child));
   }
   check(shell);
-  for(const name of ['Facade','WestWall','RoofTruss','ColdStore','ColdInterior','Yard']) assert.ok(root.has(name),name);
+  for(const name of ['Facade','WestWall','RoofTruss','ColdStore','ColdInterior','ColdCarrier','QualityShell','QualityInterior','Yard']) assert.ok(root.has(name),name);
 });
 
 test('冷链库剖面含三个冷风机与六排示例托位，独立于业务库存和车位',()=>{
@@ -73,14 +73,15 @@ test('冷链库剖面含三个冷风机与六排示例托位，独立于业务�
   const ids=new Set();
   for(const row of shelves) {
     const pallets=children(row).filter(n=>n.name.startsWith('ColdPallet'));
-    assert.equal(pallets.length,12);
+    assert.equal(pallets.length,row.name==='ColdRowC'?11:12);
     for(const pallet of pallets) {
       assert.match(pallet.name,/^ColdPallet[A-F][1-5][1-3]$/);
       assert.equal(pallet.name.at(-3),row.name.at(-1));
       ids.add(pallet.name);
     }
   }
-  assert.equal(ids.size,72);
+  assert.equal(ids.size,71);
+  assert.ok(!ids.has('ColdPalletC12')); // Reserved for the tracked WP-2108.
   assert.ok(BOX_CATALOG.every(b=>!ids.has(b.code)));
   assert.equal(snapshot(17).boxes.length,65);
 });
@@ -163,7 +164,9 @@ test('全仓模型包含六张内嵌贴图、65 个独立货物节点、三个�
   for(const g of goods) {
     const mesh=nodes.get(g.id.toUpperCase());
     near(mesh.translation, cargoPoint(BOX_CATALOG.find(b=>b.id===g.id),0));
-    assert.equal(asset.nodes[mesh.children[0]].name,'Load_'+mesh.name);
+    const parts=mesh.children.map(i=>asset.nodes[i].name);
+    assert.deepEqual(parts.filter(n=>n.startsWith('Load_')),['Load_'+mesh.name]);
+    assert.equal(parts.includes('ColdLogger'),mesh.name==='WP-2108');
   }
   for(const name of ['AisleA_Zone','BayB_Zone','AisleC_Zone',...Object.keys(posesAt(0))]) assert.ok(nodes.has(name),name);
   for(const [key,pose] of Object.entries(posesAt(0))) near(nodes.get(key).translation??[0,0,0],pose.p);

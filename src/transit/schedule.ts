@@ -13,6 +13,7 @@ const anchors=[[0,914],[31,925],[66,935],[exitTime(0),940],[exitTime(1),942],[ex
 // After the 106 s Blender wave each simulation second spans two business
 // minutes. Positions, arrival times and the business clock share this mapping.
 export function businessSeconds(t:number) {
+  if(t<0) return anchors[0][1]*60+t*10;
   if(t>=yardEnd) return (945+2*(t-yardEnd))*60;
   const end=anchors.findIndex(([at],i)=>i>0 && t<=at);
   const [a,start]=anchors[end-1], [b,finish]=anchors[end];

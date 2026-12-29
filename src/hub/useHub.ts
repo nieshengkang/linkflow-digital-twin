@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { coldTransferStart } from './coldTransfer';
 import { duration, initialTime, jobs } from './plan';
 import { journeyEnd } from '../transit/schedule';
 import { snapshotAt } from './snapshot';
@@ -7,7 +8,7 @@ import type { ColdPart } from './buildings';
 import type { StationId } from './equipment';
 import { tasks, type WorkId, type WorkTarget } from './work';
 
-export type HubView = 'park' | 'cold' | 'all' | 'reserve' | 'storage' | 'intake' | 'staging' | 'shipping' | 'yard';
+export type HubView = 'gate' | 'outbound' | 'queue' | 'quality' | 'park' | 'cold' | 'all' | 'reserve' | 'storage' | 'intake' | 'staging' | 'shipping' | 'yard';
 export type HubTarget = Destination | WorkTarget | {view:'intake'; id:string; position?:undefined}
   | {view:'equipment'; id:StationId; position?:undefined};
 export type CameraState = {eye:[number,number,number]; aim:[number,number,number]};
@@ -23,6 +24,7 @@ export function useHub(blocked:boolean, initialYard?:string, at?:number, hold=fa
   const [selection,select]=useState<HubTarget | null>(truck?{view:'truck',id:truck}:null);
   const [following,follow]=useState(!!truck);
   const [view,setView]=useState<HubView>(truck?'yard':initialYard?'park':startView);
+  const [dockLane,setDockLane]=useState(0);
   const [fixture,inspect]=useState<ColdPart|null>(null);
   const inspecting=homeVisible && view!=='park' && view!=='yard';
   const [viewRevision,refreshView]=useState(0);
@@ -42,6 +44,14 @@ export function useHub(blocked:boolean, initialYard?:string, at?:number, hold=fa
       const next=Math.min(end,was+Math.max(0,Math.min(now-last,180))*.001*speed);
       last=now;
       head.current=next;
+      if(was<0 && next>=0) {
+        // Follow the same physical load after the pre-wave hand-off.
+        orbit.current=null;
+        inspect(null);
+        setView('all');
+        select({view:'box',id:'wp-2108'});
+        follow(true);
+      }
       if (Math.floor(was*5)!==Math.floor(next*5)) setTime(next);
       if(next>=end) {setPaused(true);return;}
       id=requestAnimationFrame(tick);
@@ -51,7 +61,11 @@ export function useHub(blocked:boolean, initialYard?:string, at?:number, hold=fa
   },[speed,stopped,inspecting]);
 
   function seek(next:number) {
-    head.current=Math.min(journeyEnd,Math.max(0,next));
+    if(head.current<0 && next>=0 || next<0 && head.current>=0) {
+      orbit.current=null;
+      inspect(null);
+    }
+    head.current=Math.min(journeyEnd,Math.max(coldTransferStart,next));
     setTime(head.current);
     setPaused(true);
   }
@@ -63,7 +77,9 @@ export function useHub(blocked:boolean, initialYard?:string, at?:number, hold=fa
     if(head.current>=journeyEnd) replayFrom(0);
     else setPaused(p=>!p);
   }
-  function showArea(next:HubView,compare=false) {
+  function showArea(next:HubView,compare=false,lane?:number) {
+    if(head.current<0 && next!=='cold') seek(0);
+    if(lane!==undefined) setDockLane(lane);
     orbit.current=null;
     inspect(null);
     setView(next);
@@ -75,8 +91,10 @@ export function useHub(blocked:boolean, initialYard?:string, at?:number, hold=fa
     if(compare) setLabels(true);
   }
   function pick(target:HubTarget|null,track=false) {
+    if(target?.id==='wp-2108' && head.current<0) {showArea('cold');return;}
+    if(target && head.current<0) seek(0);
     // A deep link or a cargo pin must never select an item behind a closed roof.
-    if(target && head.current<=duration && (view==='cold' || view==='park' || view==='yard') && target.view!=='truck') {
+    if(target && head.current<=duration && ['cold','park','yard','gate','outbound','queue','quality'].includes(view) && target.view!=='truck') {
       setView('all');
       orbit.current=null;
     }
@@ -106,7 +124,7 @@ export function useHub(blocked:boolean, initialYard?:string, at?:number, hold=fa
     pick(back?{view:'equipment',id:'fl-01'}:{view:'work',id},true);
   }
   return {snapshot,yardTour:initialYard==='all',time,head,speed,setSpeed,stopped,paused,seek,toggle,replayFrom,
-    fixture,inspect,selection,pick,following,follow,followWork,followTruck,view,setView,showArea,viewRevision,orbit,labels,setLabels,heat,setHeat,
+    dockLane,fixture,inspect,selection,pick,following,follow,followWork,followTruck,view,setView,showArea,viewRevision,orbit,labels,setLabels,heat,setHeat,
     comparing,setComparing,group,setGroup};
 }
 export type Hub=ReturnType<typeof useHub>;

@@ -9,6 +9,9 @@ from preview import studio, light
 from extension import services, refrigerated_store
 from envelope import warehouse_envelope
 from cold_room import cold_interior
+from checkpoint import checkpoint
+from quality import quality_center
+from cold_transfer import cold_transfer
 from yard import yard
 from returns import returns
 import bmesh
@@ -168,6 +171,7 @@ def pose(key,value):
 prototypes=list(nodes)
 building_shell(plan['docks'])
 yard()
+checkpoint()
 services()
 refrigerated_store()
 warehouse_envelope()
@@ -179,9 +183,12 @@ staging_area()
 for i in range(1,4):
     fleet(i)
 shipments()
+quality_center()
+cold_transfer()
 for key in prototypes+['Returnable']:
     bpy.data.objects.remove(nodes.pop(key),do_unlink=True)
-for key, value in first.items():
+# The browser opens at the outbound wave. Blender includes its cold prelude.
+for key, value in plan['samples'][plan['lead']].items():
     pose(key,value)
 bpy.ops.export_scene.gltf(filepath=str(OUT/'hub.glb'),export_format='GLB',
                          export_image_format='JPEG',export_jpeg_quality=91,
@@ -191,6 +198,7 @@ bpy.ops.export_scene.gltf(filepath=str(OUT/'hub.glb'),export_format='GLB',
 # Blender uses its own curve lettering. The web version renders the Chinese
 # station name in the same space using the system's native fonts.
 lettering('PUDONG   /   DC  01','WarehouseShell',(6.05,12.15,18.17),12.65,1.5,paint)
+lettering('RETURN   /   QC','QualityShell',(0,4.17,29.77),8.04,.785,paint)
 studio()
 for i,x in enumerate((-17,-7,3,15,24)):
     light('High bay %02d'%i,(x,16.4,-17.2),2400,8.5,(.95,.978,1.))
@@ -211,10 +219,14 @@ def inspection_camera(name, eye, target, lens):
 
 scene.camera=inspection_camera('Park panorama',(74,92,128),(17,3,5),39)
 inspection_camera('Cold room',(29,20,11),(19.47,3.6,-19.56),45)
+inspection_camera('Returns QC',(5,16,41),(0,1.4,24.8),37)
+inspection_camera('Gatehouse',(79,15,48),(62,1.5,23),41)
 light('Yard daylight',(40,32,12),15500,36.,(1.,.97,.94))
 scene.frame_end=(len(plan['samples'])-1)*plan['stride']
 scene.render.fps=plan['fps']
-for sec,title in [(0,'取货'),(6,'移载车到位'),(10,'一号机伸叉'),(12.2,'叉车接货'),
+for sec,title in [(-44,'冷库出库'),(-38,'CT-01 接托'),(-30,'C2 测温复核'),(-3,'冷链暂存'),
+                  (2.1,'地磅称重'),(81,'退回件转运'),(93,'外观质检'),(104,'回库与隔离'),
+                  (0,'取货'),(6,'移载车到位'),(10,'一号机伸叉'),(12.2,'叉车接货'),
                   (13,'P-01 分流'),(15.6,'一号机离架'),(16,'P-02 分流'),(23,'一号月台'),
                   (26,'包装复核'),(28,'二号机伸叉'),(32,'包装送出'),(37,'二号月台'),
                   (41,'B 区取货'),(42.8,'OUT-01 交接'),(46,'叉车落托'),(58,'补装'),
@@ -222,7 +234,7 @@ for sec,title in [(0,'取货'),(6,'移载车到位'),(10,'一号机伸叉'),(12.
                   (36,'冷链车靠台'),(40.6,'三号车倒车'),(53,'三号车靠台'),(60,'返空起吊'),
                   (70,'返空交接 / 一号车发车'),(76,'返空进仓'),(86,'一号车过闸'),
                   (94,'二号车过闸'),(102,'三号车过闸')]:
-    scene.timeline_markers.new(title,frame=round(sec*scene.render.fps)+1)
+    scene.timeline_markers.new(title,frame=plan['lead']+round(sec*scene.render.fps)+1)
 
 
 def animate_part(name, initial):
@@ -291,10 +303,12 @@ shell = part_collection('DC 01 | Exterior', 'WarehouseShell')
 rear = part_collection('DC 01 | Section walls', 'Facade', 'RoofTruss', 'FireMain', 'WestWall')
 store = part_collection('DC 01 | Cold enclosure', 'ColdStore')
 interior = part_collection('DC 01 | Cold interior', 'ColdInterior')
+quality_shell = part_collection('QC | Exterior', 'QualityShell')
 scene.view_layers[0].name = '01 园区全景'
 for name, hidden in [('01 园区全景', (rear, interior)),
                      ('02 全仓剖面', (shell, interior)),
-                     ('03 冷链库内部', (shell, store))]:
+                     ('03 冷链库内部', (shell, store)),
+                     ('04 退货质检中心', (shell, interior, quality_shell))]:
     layer = scene.view_layers.get(name) or scene.view_layers.new(name)
     layer.use = layer == scene.view_layers[0]
     for collection in hidden:
@@ -308,6 +322,6 @@ for area in bpy.context.screen.areas:
         view.shading.color_type='TEXTURE'
         view.shading.show_cavity=True
         view.shading.show_shadows=True
-scene.frame_set(1+17*scene.render.fps)
+scene.frame_set(plan['lead']+1+17*scene.render.fps)
 bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'art'/'Linkflow-Hub.blend'),compress=True,relative_remap=False)
 print('HUB',len(nodes),'objects',scene.frame_end,'frames',(OUT/'hub.glb').stat().st_size,'bytes')

@@ -68,6 +68,13 @@ export const ISSUE_DEFINITIONS: IssueDefinition[] = [
   },
 ];
 
+export const coldAlert: IssueDefinition = {
+  id:'cold-excursion',title:'WP-2108 在途超温',urgent:true,ageMinutes:0,
+  description:'随货探头记录的温度超过 8 ℃。请复核承运方的温控与交接记录。',
+  action:'确认温控记录',result:'已核对温控记录',
+  targets:[{view:'box',id:'wp-2108',label:'WP-2108'},{view:'truck',id:'trk-02',label:'TRK-02 · 温控运输'}],
+};
+
 export type Issue = IssueDefinition & { stage: IssueStage; since: number; updated: number };
 export type IssueTab = 'active' | 'closed';
 type Decision = { issueId: string; stage: IssueStage } | { task: string; done: boolean };
@@ -106,10 +113,11 @@ export function operationsAt(state: Operations, at: number): Operations {
   return { ...state, checks, updates, events };
 }
 
-export function issuesFor(state: Operations): Issue[] {
-  return ISSUE_DEFINITIONS.map(issue => {
+export function issuesFor(state: Operations,coldSince?:number): Issue[] {
+  const definitions=coldSince===undefined?ISSUE_DEFINITIONS:[coldAlert,...ISSUE_DEFINITIONS];
+  return definitions.map(issue => {
     const update = state.updates[issue.id];
-    const since = state.started - issue.ageMinutes * 60000;
+    const since = issue===coldAlert && coldSince!==undefined?coldSince:state.started - issue.ageMinutes * 60000;
     return { ...issue, stage: update?.stage ?? 'pending', since, updated: update?.at ?? since };
   }).sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.since - b.since);
 }
@@ -137,7 +145,7 @@ function record(state: Operations, at: number, decision: Decision,
 }
 
 export function setIssue(state: Operations, id: string, stage: IssueStage, at: number): Operations {
-  const issue = ISSUE_DEFINITIONS.find(item => item.id === id);
+  const issue = id===coldAlert.id?coldAlert:ISSUE_DEFINITIONS.find(item => item.id === id);
   if (!issue || (operationsAt(state, at).updates[id]?.stage ?? 'pending') === stage) return state;
   const status = stage === 'closed' ? issue.result : stage === 'working' ? '开始处理' : '重新打开';
   return record({ ...state, updates: { ...state.updates, [id]: { stage, at } } }, at, { issueId: id, stage }, {

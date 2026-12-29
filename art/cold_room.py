@@ -13,7 +13,7 @@ LEVELS = (.26, 1.98, 3.70)
 STOCK = (
     ('WBW', 'W-K', 'S-W', 'KWS', '-BW'),
     ('K-W', 'WSB', 'BW-', '-SW', 'WKW'),
-    ('BWK', 'B-W', '-SK', 'WW-', 'KSB'),
+    ('B-K', 'B-W', '-SK', 'WW-', 'KSB'),  # C12 is the actual WP-2108 shipment.
     ('S-B', 'BWW', 'KW-', 'WSK', 'B-W'),
     ('WSW', 'BK-', 'K-W', 'BWS', '-BK'),
     ('KB-', '-WB', 'SKW', 'W-S', 'BWK'),
@@ -69,9 +69,14 @@ def _lining():
         m.cyl(steel, x, 8.453, -25.39, .133, .079, 'y', 10)
     # Three open thresholds match the external shutters in extension.py.
     for n, x in enumerate(DOORS, 1):
-        m.box(steel, x, .044, -13.54, 3.44, .02, .36)
+        # A flush sill and short transition plate serve the powered C2 route.
+        h = .035 if n==2 else .054
+        m.box(steel, x, h-.01, -13.54, 3.44, .02, .36)
         for j in range(5):
-            m.box(iron, x, .056, -13.677+j*.064, 3.42, .006, .018)
+            m.box(iron, x, h+.001, -13.677+j*.064, 3.42, .002, .018)
+        if n==2:
+            m.panel(steel, [(x-1.64,.003,-12.78), (x+1.64,.003,-12.78),
+                            (x+1.64,h,-13.36), (x-1.64,h,-13.36)])
         cx = x+.217*(2-n)
         for side in sides:
             xx = x+side*1.88
@@ -107,12 +112,7 @@ def _evaporators():
         x = side*.771
         m.cyl(slate, x, 0, .559, .578, .067, 'z', 28)
         m.cyl(carbon, x, 0, .602, .517, .046, 'z', 28)
-        # Pitched blades behind a circular wire guard.
-        for j in range(6):
-            a = j*pi/3
-            blade = [(x+r*cos(a+b), r*sin(a+b), d) for r,b,d in
-                     ((.082,-.28,.638),(.474,-.15,.636),(.484,.38,.66),(.13,.52,.662))]
-            m.panel(slate, blade)
+        # The grille stays on the casing. A separate impeller spins behind it.
         for r in (.251,.401,.503):
             m.lathe(steel, x, 0, .687, ((-.008,r),(.008,r),(.008,r-.014),
                                         (-.008,r-.014)), 'z', 24, False)
@@ -127,6 +127,19 @@ def _evaporators():
     for i, x in enumerate(DOORS, 1):
         if i>1:
             instance('ColdAir1','ColdAir'+str(i),(x,6.792,-24.82),ROOT_NODE)
+        for side, suffix in ((-1,'L'),(1,'R')):
+            name = 'ColdFan'+str(i)+suffix
+            parent = 'ColdAir'+str(i)
+            pos = (side*.771,0,.648)
+            if name == 'ColdFan1L':
+                blade = Part(name, parent, pos)
+                for j in range(6):
+                    a = j*pi/3
+                    blade.panel(slate, [(r*cos(a+b),r*sin(a+b),d) for r,b,d in
+                                ((.082,-.28,-.01),(.474,-.15,-.012),(.484,.38,.012),(.13,.52,.014))])
+                blade.finish()
+            else:
+                instance('ColdFan1L', name, pos, parent)
         lettering('EV-0'+str(i), ROOT_NODE, (x,8.011,-25.462), 1.372,.319,paint)
     light = Part('ColdFixtures', ROOT_NODE)
     for x in (16.54, 22.40):
@@ -136,8 +149,8 @@ def _evaporators():
     light.finish()
 
 
-def _rack():
-    rack = Part('ColdRowA', ROOT_NODE, (ROWS[0],0,CENTRE_Z))
+def _rack(row, x):
+    rack = Part('ColdRow'+row, ROOT_NODE, (x,0,CENTRE_Z))
     for j in range(6):
         z = (j-2.5)*PITCH
         for side in sides:
@@ -150,6 +163,13 @@ def _rack():
                 for h in (.307,.581):
                     rack.box(iron, x, h, z, .178, .093, .183)
         for k,y in enumerate(LEVELS):
+            if row=='C' and j==5 and k==1:
+                # Clear the end frame at C12 for a longitudinal fork entry.
+                # Two carrier angles support the load outside the blades.
+                for s in sides:
+                    rack.box(orange, s*.525, y-.047, z-.80, .166, .10049, 1.6)
+                    rack.box(blue, s*.603, y+.058, z-.80, .022, .11, 1.6)
+                continue
             side = 1 if k%2 else -1
             rack.strut(blue, (-side*.6, y-.081, z), (side*.6, y+1.513, z), .045, .039)
             if j in (0,5):
@@ -169,9 +189,11 @@ def _rack():
         rack.box(amber, side*.624, .381, 4.124, .101, .59, .13)
     rack.box(blue, 0, 4.983, 4.09, 1.283, .589, .096)
     rack.box(white, 0, 4.729, 4.144, 1.153, .047, .02)
-    rack.box(white, .621, 2.05, 4.115, .193, .309, .137)
-    rack.box(glass, .621, 2.074, 4.189, .152, .124, .023)
-    rack.box(green, .613, 2.075, 4.205, .089, .026, .01)
+    # Offset the C12 sensor to clear the outside of the outgoing pallet.
+    receiver = .691 if row=='C' else .621
+    rack.box(white, receiver, 2.05, 4.115, .193, .309, .137)
+    rack.box(glass, receiver, 2.074, 4.189, .152, .124, .023)
+    rack.box(green, receiver-.008, 2.075, 4.205, .089, .026, .01)
     rack.finish()
 
 
@@ -213,11 +235,12 @@ def _pallet(name, parent, pos, code):
 
 
 def _storage():
-    _rack()
+    _rack('A', ROWS[0])
+    _rack('C', ROWS[2])
     templates = {}
     for row, x, pattern in zip('ABCDEF', ROWS, STOCK):
         parent = 'ColdRow'+row
-        if row!='A':
+        if row not in ('A','C'):
             instance('ColdRowA', parent, (x,0,CENTRE_Z), ROOT_NODE)
         lettering('CR-'+row, parent, (0,5.021,4.146), .843,.276,paint)
         for j, stack in enumerate(pattern):

@@ -242,3 +242,44 @@
   .hub-field .hub-cameras button {font-size:11px;padding-inline:3px;gap:3px}
   .hub-field .hub-cameras .hub-mode svg {display:none}
 }
+.hub-field .site-panel {width:min(284px,36%);font-variant-numeric:tabular-nums}
+.site-panel .hub-body {padding:10px 12px 0}
+.site-panel .work-jumps {margin-top:8px}
+.site-panel .hub-links {flex-wrap:wrap;gap:6px 12px}
+.site-panel .hub-links button {font-size:11px}
+.site-panel .dock-choice button {display:grid;gap:1px;font-size:13px}
+.site-panel .dock-choice small {font-weight:500;font-size:10px}
+.site-panel progress {height:6px;display:block;width:100%;accent-color:#018977;border:0}
+.site-panel progress::-webkit-progress-bar {background:#e5ecf7;border-radius:9px}
+.site-panel progress::-webkit-progress-value {background:#018977;border-radius:9px}
+.site-panel .lineup {display:grid;margin-bottom:9px;gap:4px}
+.site-panel .lineup button {justify-content:space-between;border:1px solid #dce6f3;background:#f9fbfe;padding:6px 9px;text-align:left;border-radius:7px;font-size:11px}
+.site-panel .lineup button:hover {border-color:#85aff0;background:#ebf2ff}
+.lineup button span {text-align:right}
+.lineup button small {display:block;font-weight:500;font-size:10px;margin-top:3px;color:#536c8a}
+.lineup button[data-result="破损"] b small {color:#b54a10}
+.lineup button[data-result="完好"] b small {color:#007352}
+.site-panel .scale-ticket,.qc-numbers {background:#eaf4fa;border-radius:8px;color:#205776;margin:9px 0;padding:8px 10px}
+.site-panel .scale-ticket {display:grid;gap:3px;font-size:11px}
+.scale-ticket small {font-size:11px}
+.site-panel .scale-ticket strong {font-size:21px;font-weight:700}
+.qc-numbers {display:flex;justify-content:space-around;text-align:center;font-size:11px}
+.qc-numbers b {display:block;font-size:18px}
+.hub-field .hub-pin[data-view=sensor] {color:#046886;--accent:#04abb7}
+.hub-field .hub-pin[data-view=berth][aria-pressed=true] {background:#195edc;color:white}
+.hub-field .hub-portal:is([data-id=gate],[data-id=quality]) {font-size:12px;padding:4px 7px}
+.hub-field .hub-portal[data-id=quality] svg {color:#06796d}
+@container (max-width:960px) {
+  .hub-field .hub-cameras .hub-mode svg {display:none}
+  .hub-field .hub-cameras button {font-size:11px;gap:2px;padding-inline:4px}
+  .hub-field .site-panel {width:244px}
+  .site-panel .hub-body {padding:6px 9px 0}
+}
+@container (max-height:580px) {
+  .site-panel header,.site-panel footer {padding:6px 10px}
+  .site-panel .hub-body {padding-top:6px}
+  .site-panel .yard-switch,.site-panel .hub-pair {margin-bottom:5px}
+  .site-panel .lineup button {padding:3px 7px}
+  .site-panel .qc-numbers {margin-block:5px;padding-block:5px}
+  .site-panel .lineup,.site-panel .work-jumps,.site-panel .hub-links {margin-block:5px 0}
+}

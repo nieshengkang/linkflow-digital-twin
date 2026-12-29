@@ -7,7 +7,7 @@ import { skylights } from '../replay/renderer';
 import { nearestBay } from '../replay/inspection';
 import { AGV_UNITS, BOX_CATALOG, RACK_ZONES, TRUCK_UNITS } from '../data/mockData';
 import { bayPoint, carrier, cargoPoint, jobs, jobFor, posesAt, rackCentres, rackZ, slotPose, truckLane, type Point } from './plan';
-import { arrivals, departures, onTruck, truckPose } from './yard';
+import { arrivals, departures, docks, onTruck, truckPose } from './yard';
 import { returnPoint } from './returnLoad';
 import { intakeCount, intakeId, intakeIndex, intakeScan, readers, tote } from './plan';
 import type { Hub, HubView, HubTarget } from './useHub';
@@ -16,12 +16,19 @@ import { combineFinishes } from './surfaces';
 import { isWorkId, tasks, workIds, taskOf } from './work';
 import { reserveTasks } from './reserve';
 import { packScale } from './packing';
-import { exterior, flight, prepareBuildings, type ColdPart, type Portal } from './buildings';
+import { flight, prepareBuildings, type ColdPart } from './buildings';
+import { exterior, panelView, entrances, type Portal } from './site';
+import { coldTransferAt } from './coldTransfer';
+import { move } from './timing';
 
 let asset:Promise<T.Group>|undefined;
 const rackNames=['AisleA','BayB','AisleC'];
 const presets: Record<HubView,{centre:Point; direction:Point; width:number; height:number}> = {
   park:{centre:[17,3,5],direction:[.46,.77,1],width:114,height:78},
+  gate:{centre:[63.4,1.5,22.3],direction:[.41,.74,1],width:34,height:20},
+  outbound:{centre:[58,1,-3.5],direction:[.48,.63,1],width:30,height:16},
+  queue:{centre:[45,1.1,24.8],direction:[.18,.72,1],width:38,height:18},
+  quality:{centre:[-.3,1.6,24.87],direction:[.18,.78,1],width:21,height:13.5},
   all:{centre:[1.8,3.4,-5.7],direction:[.26,.64,1],width:65,height:46.5},
   cold:{centre:[19.4,3.35,-19.56],direction:[.22,.52,1],width:23.5,height:17.8},
   reserve:{centre:[-5.93,5.94,-18.55],direction:[.28,.54,1],width:36,height:20.3},
@@ -222,6 +229,10 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     root.add(beam);
     return beam;
   });
+  const activeBerth=new T.Mesh(new T.PlaneGeometry(11.98,4.98),
+    new T.MeshBasicMaterial({color:0x00a1fa,transparent:true,opacity:.28,depthWrite:false}));
+  activeBerth.rotation.x=-Math.PI/2;
+  root.add(activeBerth);
   const buildings=prepareBuildings(root,get);
   const batches=batchParts(root,solids);
   const scene=new T.Scene();
@@ -256,7 +267,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
   controls.zoomSpeed=1.13;
   const aim=controls.target;
   let area=ref.current.view,revision=ref.current.viewRevision;
-  const pose={eye:camera.position,aim,cover:Number(exterior(area)),room:Number(area==='cold')};
+  const pose={eye:camera.position,aim,cover:Number(exterior(area)),room:Number(area==='cold'),quality:Number(area==='quality')};
   const capture=()=>({...pose,eye:camera.position.clone(),aim:aim.clone()});
   let flying:ReturnType<typeof flight>|undefined;
   const places=new Map<HubView,ReturnType<typeof capture>>();
@@ -275,7 +286,8 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
 
   function view(view:HubView) {
     const p=presets[view];
-    const distance=Math.max(p.height,p.width/camera.aspect)/(2*Math.tan(Math.PI/12));
+    const available=panelView(view)?1-Math.min(298/w,.37):1;
+    const distance=Math.max(p.height,p.width/(camera.aspect*available))/(2*Math.tan(Math.PI/12));
     aim.set(...p.centre);
     camera.position.set(...p.direction).setLength(distance).add(aim);
     camera.lookAt(aim);
@@ -317,6 +329,9 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
   controls.addEventListener('change',()=>{manual=true;save();});
   const ray=new T.Raycaster(),pointer=new T.Vector2();
   ray.layers.enable(1);
+  function nearestDock(z:number) {
+    return docks.reduce((best,v,i)=>Math.abs(z-v)<Math.abs(z-docks[best])?i:best,0);
+  }
   function hit(x:number,y:number):HubTarget|Portal|ColdPart|null {
     if(flying) return null;
     const rect=canvas.getBoundingClientRect();
@@ -327,11 +342,18 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
       return true;
     });
     // Empty bay proxies are deliberately invisible. Only include them in cutaways.
-    if(!exterior(area) && area!=='cold' && rackDetails.visible) pickable.push(...empty);
+    if(!exterior(area) && area!=='cold' && area!=='quality' && rackDetails.visible) pickable.push(...empty);
     for(const {object:mesh,point} of ray.intersectObjects(pickable,false)) {
       if(area==='cold') return buildings.fixtures.get(mesh)??null;
       const portal=buildings.portals.get(mesh);
+      if(portal?.id==='shipping') return {...portal,lane:portal.lane??nearestDock(point.z)};
       if(portal) return portal;
+      if(mesh===get('Floor') || mesh.parent===get('Floor') || mesh===get('YardRoad') || mesh.parent===get('YardRoad')) {
+        if(point.x>10.9 && point.x<23 && Math.abs(point.z-docks[1])<8.36)
+          return {view:'entrance',id:'shipping',lane:nearestDock(point.z)};
+        if(point.x>31.78 && point.x<58.55 && Math.abs(point.z-25.45)<2.45)
+          return {view:'entrance',id:'queue'};
+      }
       const target=targets.get(mesh);
       if(!target) return null;
       if(target.view!=='rack'||target.position) return target;
@@ -351,7 +373,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     if(down && down[2]===e.pointerId && Math.hypot(e.clientX-down[0],e.clientY-down[1])<5) {
       const target=hit(e.clientX,e.clientY);
       if(target?.view==='fixture') ref.current.inspect(target);
-      else if(target?.view==='entrance') ref.current.showArea(target.id);
+      else if(target?.view==='entrance') ref.current.showArea(target.id,false,target.lane);
       else if(target?.view==='truck' && exterior(area)) ref.current.followTruck(target.id);
       else if(!flying) ref.current.pick(target);
     }
@@ -365,7 +387,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     lastHover=performance.now();
     const item=hit(e.clientX,e.clientY);
     if(!item) {clear();return;}
-    tip.textContent=item.view==='fixture'?item.label:item.view==='entrance'?(item.id==='all'?'点击进入中心仓':'点击进入冷链库'):
+    tip.textContent=item.view==='fixture'?item.label:item.view==='entrance'?('点击进入'+entrances[item.id]+(item.lane===undefined?'':' D0'+(item.lane+1))):
       item.view==='equipment'?equipment[item.id].name:item.position||item.id.toUpperCase();
     tip.hidden=false;
     tip.style.transform='translate('+Math.min(w-164,e.offsetX+12)+'px,'+Math.max(5,e.offsetY-37)+'px)';
@@ -418,8 +440,25 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
         if(!el.hidden) el.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px) translate(-50%,-100%)';
         continue;
       }
+      if(view==='berth' || view==='qc' || view==='sensor') {
+        if(view==='berth') world.set(21.1,6.18,docks[Number(id)]);
+        else if(view==='sensor') world.set(7.75+5.86*Number(id),7.14,-24.3);
+        else {get(id!).getWorldPosition(world);world.y+=.56;}
+        world.project(camera);
+        const x=(world.x+1)*w*.5;
+        let y=(1-world.y)*h*.5;
+        while(occupied.some(([a,b])=>Math.abs(a-x)<114 && Math.abs(b-y)<33)) y-=36;
+        el.hidden=!labels||!!flying||!!selected||world.z>1||x<40||x>w-Math.min(304,w*.39)||y<97||y>h-46;
+        if(!el.hidden) {
+          el.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px) translate(-50%,-100%)';
+          occupied.push([x,y]);
+        }
+        continue;
+      }
       if(view==='entrance') {
         if(id==='cold') world.set(19.47,10.1,-19.5);
+        else if(id==='quality') world.set(-.3,6.4,25.3);
+        else if(id==='gate') world.set(60,5,10.6);
         else world.set(-3,18.7,-5.5);
         world.project(camera);
         const x=(world.x+1)*w/2,y=(1-world.y)*h/2;
@@ -467,10 +506,11 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     const nextGroup=hub.comparing && !hub.selection ? hub.group : null;
     const navigation=area!==hub.view || revision!==hub.viewRevision;
     const changed=navigation || !same(selected,hub.selection)||follow!==hub.following || (manual && !hub.orbit.current) || group!==nextGroup;
-    // The cold store contains static demonstration stock, independent of the dispatch clock.
-    const needsTick=area!=='cold' && previous!==t;
+    const needsTick=previous!==t;
+    const leavingTransfer=previous<0 && t>=0 && area==='cold';
     if(!flying && !dirty && !changed && !needsTick && inspected===hub.fixture && heat===hub.heat && labels===hub.labels) return;
     previous=t;dirty=false;heat=hub.heat;labels=hub.labels;
+    if(leavingTransfer && !navigation) { manual=false;view(area); }
     if(navigation) {
       clear();
       const from=capture();
@@ -487,7 +527,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
         camera.position.copy(back.eye);
       }
       if(!hub.selection && !nextGroup) {
-        flying=flight(from,{...capture(),cover:Number(exterior(area)),room:Number(area==='cold')});
+        flying=flight(from,{...capture(),cover:Number(exterior(area)),room:Number(area==='cold'),quality:Number(area==='quality')});
       }
     }
     selected=hub.selection;
@@ -506,7 +546,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     }
     for(const beam of scans) beam.visible=false;
     for(let i=0;i<intakeCount;i++) {
-      const {active}=intakeScan(i,t);
+      const {active}=intakeScan(i,Math.max(t,0));
       if(active!==-1) scans[active].visible=true;
     }
     const inside=selected && inTruck(selected,t);
@@ -522,6 +562,11 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     const inAisle=follow && task?.area==='reserve';
     // Section through the nearest face when the camera travels into an
     // aisle. Only rows between the load and the lens are peeled away.
+    // A section behind the transfer aisle keeps the high-bay uprights
+    // out of the tracking shot even when seeking directly to a handoff.
+    const coldSection=area==='cold' && t<0 && t>-24.5;
+    get('HighBay').visible=!coldSection;
+    for(const name of ['Stacker1','Stacker2','ReserveLoad1','ReserveLoad2']) get(name).visible=!coldSection;
     rackDetails.visible=!inAisle;
     for (const [lane,{rack,cut,front}] of sections.entries()) {
       const section=inAisle && task.lane===lane && t<reserveTasks[lane].start+22.2;
@@ -532,7 +577,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     get('VacantPallet').visible=!inAisle;
     for(const box of BOX_CATALOG) if(box.bayCode) {
       const job=jobFor(box.id);
-      get(box.code).visible=!inAisle || (!!job && t>=job.lift);
+      get(box.code).visible=area==='cold'?t<0:!inAisle || (!!job && t>=job.lift);
     }
     const openTrucks=group?.map(id=>inTruck({id,view:'box'},t));
     for(let i=0;i<3;i++) {
@@ -589,10 +634,44 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     // selection box would point across the roadway while the cab turns.
     if(inspected!==hub.fixture) {
       inspected=hub.fixture;
-      if(inspected) selection.box.setFromObject(get(inspected.id)).expandByScalar(.04);
+    }
+    if(inspected) {
+      const part=get(inspected.id);
+      part.updateWorldMatrix(true,true);
+      selection.box.setFromObject(part).expandByScalar(.04);
     }
     selection.visible=!!inspected || !!selected && !wholeTruck;
+    activeBerth.visible=area==='shipping' && !selected;
+    activeBerth.position.set(17,.032,docks[hub.dockLane]);
     if(camera.view?.enabled) camera.clearViewOffset();
+    if(panelView(area) && !selected) {
+      camera.setViewOffset(w,h,Math.min(149,w*.185),0,w,h);
+      if(!hub.orbit.current && area==='cold' && t<0) {
+        flying=undefined;
+        const {p}=coldTransferAt(t);
+        const travel=move(t,-28,-22), back=move(t,-10,-5);
+        aim.set(...p);
+        aim.y+=.42;
+        aim.z+=.44*(1-move(t,-38,-35));
+        camera.position.set(.43+.53*Math.sin(travel*Math.PI)-.75*travel+.21*back,.4+1.45*travel-1.38*back,1-2*travel)
+          .setLength(9.4+2.3*travel-4.6*back).add(aim);
+      }
+      if(!flying && !hub.orbit.current && area==='quality') {
+        const transfer=move(t,72,76)-move(t,89,92);
+        const inspect=move(t,89,92)-move(t,97,102);
+        const p=presets.quality;
+        const distance=Math.max(p.height,p.width/(camera.aspect*(1-Math.min(298/w,.37))))/(2*Math.tan(Math.PI/12));
+        const [x,y,z]=poses['RQ-031'].p;
+        aim.set(...p.centre).lerp(world.set(x+.225,y+.36,z),transfer).lerp(world.set(3.3,1.32,22.58),inspect);
+        // Look along the open side of the overhead transfer. The two cartons
+        // stay framed from the cage to the scanner, even on a backwards seek.
+        const lift=transfer*(1-move(t,80,82));
+        const side=transfer*(1-.72*move(t,87,89))-.32*lift;
+        const shot=distance*(1-.65*transfer-.56*inspect);
+        camera.position.set(.18+.96*side,.78-.35*transfer+.25*lift,1-.94*side)
+          .setLength(T.MathUtils.lerp(shot,6.35,lift)).add(aim);
+      }
+    }
     if(group) frameGroup(group,t);
     if(selected) {
       const rack=selected.view==='rack', truck=selected.view==='truck';
@@ -668,9 +747,10 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
       pose.cover=exterior(area) && !group && (!selected || wholeTruck) ? 1 : 0;
       // Follow the cab under the canopy without the roof crossing the lens.
       if(wholeTruck && follow) pose.cover*=T.MathUtils.smoothstep(centrePt.x,20,32);
-      pose.room=area==='cold'?1:0;
+      pose.room=area==='cold'?(t<0?1-move(t,-27,-22):1):0;
+      pose.quality=area==='quality'?1:0;
     }
-    buildings.show(pose.cover,pose.room,camera.position);
+    buildings.show(pose,camera.position,t);
     const dist=camera.position.distanceTo(aim);
     camera.lookAt(aim);
     camera.updateProjectionMatrix();
