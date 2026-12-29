@@ -286,7 +286,8 @@ export function HomeView({
                   type="button"
                   className="feed-item"
                   onClick={() => {
-                    if (ev.issueId) openIssues(ev.issueId);
+                    if (ev.handoff) hub.followWork(ev.handoff.id,ev.handoff.at);
+                    else if (ev.issueId) openIssues(ev.issueId);
                     else if (ev.targetView) onNavigate(ev.targetView, ev.targetId);
                     else if (ev.kind === 'robot') onOpenAgv();
                   }}

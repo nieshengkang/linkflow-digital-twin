@@ -105,7 +105,7 @@ def shipments():
     tray_part.finish()
 
 
-def pose(key,value,previous=None):
+def pose(key,value):
     obj=nodes[key]
     obj.location=coord(value['p'])
     if 'scale' in value:
@@ -113,11 +113,10 @@ def pose(key,value,previous=None):
         obj.scale=(x,z,y)
     if 'roll' in value:
         obj.rotation_euler.y=-value['roll']
+    if 'pitch' in value:
+        obj.rotation_euler.x=value['pitch']
     if 'yaw' in value:
-        yaw=value['yaw']
-        if previous is not None:
-            yaw += round((obj.rotation_euler.z-yaw)/(2*pi))*2*pi
-        obj.rotation_euler.z=yaw
+        obj.rotation_euler.z=value['yaw']
 
 
 prototypes=list(nodes)
@@ -149,26 +148,55 @@ scene.camera.rotation_euler=(Vector(coord((.75,2.3,-3)))-scene.camera.location).
 scene.camera.data.lens=37
 scene.frame_end=(len(plan['samples'])-1)*plan['stride']
 scene.render.fps=plan['fps']
-for sec,title in [(0,'取货'),(8,'堆垛机换层'),(10,'托盘出库'),(13,'P-01 分流'),(16,'P-02 分流'),
-                  (23,'一号月台'),(37,'二号月台'),(41,'B 区取货'),(58,'补装'),(70,'发运')]:
-    scene.timeline_markers.new(title,frame=sec*scene.render.fps+1)
-for i,sample in enumerate(plan['samples']):
-    for key,value in sample.items():
-        if 0<i<len(plan['samples'])-1 and value==plan['samples'][i-1][key]==plan['samples'][i+1][key]:
-            continue
-        pose(key,value,i)
-        obj=nodes[key]
-        frame=1+i*plan['stride']
-        obj.keyframe_insert('location',frame=frame)
-        if 'scale' in value:
-            obj.keyframe_insert('scale',frame=frame)
-        if 'yaw' in value or 'roll' in value:
-            obj.keyframe_insert('rotation_euler',frame=frame)
-for obj in nodes.values():
-    if obj.animation_data and obj.animation_data.action:
-        for curve in obj.animation_data.action.fcurves:
-            for key in curve.keyframe_points:
-                key.interpolation='LINEAR'
+for sec,title in [(0,'取货'),(6,'移载车到位'),(10,'一号机伸叉'),(12.2,'叉车接货'),
+                  (13,'P-01 分流'),(15.6,'一号机离架'),(16,'P-02 分流'),(23,'一号月台'),
+                  (26,'包装复核'),(28,'二号机伸叉'),(32,'包装送出'),(37,'二号月台'),
+                  (41,'B 区取货'),(42.8,'OUT-01 交接'),(46,'叉车落托'),(58,'补装'),
+                  (60.8,'OUT-02 交接'),(70,'发运')]:
+    scene.timeline_markers.new(title,frame=round(sec*scene.render.fps)+1)
+
+
+def animate_part(name, initial):
+    # Use the actual 25 Hz control positions, including hand contacts and the
+    # exact moment a fork takes the weight. Only redundant flat keys are removed.
+    obj = nodes[name]
+    action = bpy.data.actions.new('Hub · '+name)
+    tracks = {'location': []}
+    if 'scale' in initial:
+        tracks['scale'] = []
+    if any(key in initial for key in ('yaw','roll','pitch')):
+        tracks['rotation_euler'] = []
+    previous = None
+    for sample in plan['samples']:
+        pose = sample[name]
+        tracks['location'].append(coord(pose['p']))
+        if 'scale' in tracks:
+            x,y,z = pose['scale']
+            tracks['scale'].append((x,z,y))
+        if 'rotation_euler' in tracks:
+            yaw = pose.get('yaw',0)
+            if previous is not None:
+                yaw += round((previous-yaw)/(2*pi))*2*pi
+            previous = yaw
+            tracks['rotation_euler'].append((pose.get('pitch',0),-pose.get('roll',0),yaw))
+    for path,values in tracks.items():
+        for axis,series in enumerate(zip(*values)):
+            points = []
+            for i,value in enumerate(series):
+                if 0<i<len(series)-1 and series[i-1]==value==series[i+1]:
+                    continue
+                points.extend((1+i*plan['stride'], value))
+            curve = action.fcurves.new(data_path=path,index=axis)
+            curve.keyframe_points.add(len(points)//2)
+            curve.keyframe_points.foreach_set('co',points)
+            for point in curve.keyframe_points:
+                point.interpolation='LINEAR'
+            curve.update()
+    obj.animation_data_create().action = action
+
+
+for name,initial in first.items():
+    animate_part(name,initial)
 for image in bpy.data.images:
     if image.source=='FILE' and image.filepath:
         original=Path(image.filepath).resolve()

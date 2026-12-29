@@ -1,0 +1,60 @@
+.work-layout{display:grid;grid-template-rows:minmax(312px,1.22fr) minmax(227px,1fr);gap:var(--trace-gap);flex:1;min-height:0;overflow:auto;padding:0 1px 3px}
+.work-board,.work-record{padding:var(--trace-padding);display:flex;flex-direction:column;min-width:0;overflow:auto}
+.work-board{overflow:hidden}
+.work-heading,.work-heading button,.work-key,.work-values,.work-cues,.work-cues button,.work-log button,.work-grid>span:first-child{display:flex;align-items:center;gap:9px}
+.work-heading{color:#536789;font-size:12px;gap:18px}
+.work-heading b{color:#174fbe}
+.work-key{margin-left:auto;gap:6px}
+.work-key i{height:8px;width:8px;margin-left:10px;border-radius:2px;background:#cbd6e7}
+.work-key i:nth-child(2){background:#5284f3}
+.work-key i:last-of-type{background:#39b899}
+.work-heading button{background:#e8f1ff;color:#144eb9;padding:7px 13px;font-size:12px;font-weight:650;border-radius:8px;font-variant-numeric:tabular-nums}
+.work-grid{display:grid;grid-template-columns:minmax(163px,16%) 1fr 14% 13%;gap:25px;align-items:center;padding-inline:16px;text-align:left}
+.work-scale{color:#637698;font-size:12px;min-height:47px;margin-top:6px}
+.work-axis{position:relative;display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;font:600 11px var(--font-sans);font-variant-numeric:tabular-nums}
+.work-axis input{position:absolute;width:calc(100% + 12px);left:-6px;bottom:0;cursor:pointer;height:4px;accent-color:#2761e6;margin:0}
+.work-axis span{width:0;display:flex;justify-content:center}
+.work-row{flex:1;min-height:36px;font-size:13px;line-height:1.25;border-top:1px solid #edf1f8;color:#334d74}
+.work-row:hover{background:#f2f7ff}
+.work-row[aria-pressed=true]{border-color:transparent;background:#edf4ff;box-shadow:inset 3px 0 #2462eb;border-radius:6px}
+.work-row b{color:#123561}
+.work-row svg{color:#3f75de}
+.work-track{background:#dce4f0;height:12px;position:relative;border-radius:4px}
+.work-track span{position:absolute;top:0;height:100%}
+.work-span{background:#5a8bf4}
+.work-end{right:0;border-radius:0 4px 4px 0;background:#42b99b}
+.work-future{right:0;background:repeating-linear-gradient(125deg,#ffffffad 0 4px,#ffffff76 4px 6px)}
+.work-track i{position:absolute;width:6px;height:6px;border-radius:50%;background:#fff;margin-left:-3px;top:3px}
+.work-track i.reached{box-shadow:0 0 0 2px #194e9f}
+.work-track .work-needle{width:2px;background:#0c326d;top:50%;height:clamp(36px,5vh,66px);transform:translateY(-50%);z-index:1}
+.work-row .current,.work-row .finished{font-weight:650;color:#1554c8}
+.work-row .finished{color:#007758}
+.work-lower{display:grid;grid-template-columns:1fr 1fr;gap:var(--trace-gap);min-height:0}
+.work-record{gap:14px;justify-content:space-between}
+.work-record h2 small{font-weight:500;color:#536789;margin-left:auto;font-size:12px}
+.work-values{gap:clamp(11px,2vw,42px)}
+.work-values span,.work-record p{color:#606f88;font-size:12px}
+.work-values strong{display:block;font-size:clamp(14px,1.21vw,20px);margin-top:6px;color:#15305a}
+.work-cues{flex-wrap:wrap;gap:6px}
+.work-cues button{font-weight:600;font-size:12px;gap:4px;background:#edf4ff;color:#1656c4;padding:7px 9px;border-radius:6px}
+.work-cues button:hover{color:white;background:#175beb}
+.work-log{flex:1;display:flex;flex-direction:column;justify-content:flex-start}
+.work-log button{border-top:1px solid #e7edf5;flex:1;min-height:28px;max-height:56px;gap:15px;text-align:left;color:#677897;font-size:12px}
+.work-log button:hover{background:#f2f7ff}
+.work-log time{font-variant-numeric:tabular-nums}
+.work-log b{margin-left:auto}
+.work-log .reached{color:#16345d}
+.work-log .reached b,.work-log .reached svg{color:#007b5d}
+@media(max-width:1200px),(max-height:790px){
+  .work-record{gap:8px}
+  .work-cues button{padding:6px;font-size:11px}
+  .work-grid{font-size:11.5px;gap:20px;padding-inline:9px}
+  .work-scale{margin-top:0;min-height:38px}
+  .work-cues button svg{display:none}
+}
+@media(max-width:1100px){
+  .work-key{display:none}
+  .work-heading button{margin-left:auto}
+  .work-record h2 small{font-size:11px}
+  .work-log button{gap:8px}
+}

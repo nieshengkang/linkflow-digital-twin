@@ -11,6 +11,9 @@ import { intakeCount, intakeId, intakeIndex, intakeScan, readers, tote } from '.
 import type { Hub, HubView, HubTarget } from './useHub';
 import { equipment, stationPoint, type StationId } from './equipment';
 import { combineFinishes } from './surfaces';
+import { isWorkId, tasks, workIds, taskOf } from './work';
+import { reserveTasks } from './reserve';
+import { packScale } from './packing';
 
 let asset:Promise<T.Group>|undefined;
 const rackNames=['AisleA','BayB','AisleC'];
@@ -19,7 +22,7 @@ const presets: Record<HubView,{centre:Point; direction:Point; width:number; heig
   reserve:{centre:[-5.93,5.94,-18.55],direction:[.28,.54,1],width:36,height:20.3},
   storage:{centre:[-4.4,2.28,-8.5],direction:[.06,.26,1],width:30.7,height:10.3},
   intake:{centre:[-10.48,1.04,9.3],direction:[.23,.79,1],width:22,height:11.6},
-  staging:{centre:[4.38,1.18,11.8],direction:[.29,.54,1],width:15.8,height:8.6},
+  staging:{centre:[6.95,1.12,11.96],direction:[.18,.49,1],width:19.4,height:9.6},
   shipping:{centre:[15.76,1.96,1.66],direction:[.69,1.39,1],width:26,height:21.8},
 };
 function same(a:HubTarget|null,b:HubTarget|null) {
@@ -28,6 +31,7 @@ function same(a:HubTarget|null,b:HubTarget|null) {
 
 function centre(target:HubTarget,t:number):Point {
   const {id,view,position}=target;
+  if(view==='work') return tasks[id].at(t).p;
   if(view==='equipment') return stationPoint(id,t);
   if(view==='intake') return tote(intakeIndex(id),t).p;
   if(view==='truck') {
@@ -110,6 +114,25 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     if(!part) throw new Error('Missing hub object '+key);
     return part;
   };
+  // Each tracked bay has one local section plane. Clip its foreground
+  // members just inside the front cross-brace, keeping the support beam
+  // and the rest of the bank in view while the forks enter the pallet.
+  const sections=reserveTasks.map(job=>{
+    const [bank,column]=job.source.split('-').map(v=>Number(v.replace('H','')));
+    const rack=get('RackBank'+bank);
+    const front=Array.from({length:7-column},(_,n)=>get('HighStock'+bank+'_'+(column+1+n)));
+    const cut=rack.clone(true);
+    const plane=new T.Plane(new T.Vector3(0,0,-1),job.slot[2]+.74);
+    cut.traverse(part=>{
+      if(!(part instanceof T.Mesh)) return;
+      part.material=part.material.clone();
+      part.material.clippingPlanes=[plane];
+      part.material.clipShadows=true;
+    });
+    cut.visible=false;
+    rack.parent!.add(cut);
+    return {rack,cut,front};
+  });
   const batches=batchParts(root,solids);
   const targets=new Map<T.Object3D,HubTarget>();
   const destination=(node:T.Object3D,d:HubTarget)=>node.traverse(o=>{if(o instanceof T.Mesh) targets.set(o,d);});
@@ -118,6 +141,9 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
   for(const id of Object.keys(equipment) as StationId[]) {
     for (const name of equipment[id].nodes) destination(get(name),{view:'equipment',id});
   }
+  // Register the load after its carrier so that selecting a pallet always
+  // follows the same physical item, including nested parts and labels.
+  for(const id of workIds) destination(get(tasks[id].node),{view:'work',id});
   const contact=contactTexture();
   const plane=new T.PlaneGeometry(1,1);
   function shade(parent:T.Object3D,x:number,z:number,w:number,h:number,opacity:number,y=.024) {
@@ -129,6 +155,8 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
   }
   const heats:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>[]=[];
   const empty:T.Mesh[]=[];
+  const rackDetails=new T.Group();
+  root.add(rackDetails);
   const ring=new T.Mesh(new T.RingGeometry(1.26,1.311,80),new T.MeshBasicMaterial({color:0x0bb7fc,side:T.DoubleSide}));
   const robots:T.Mesh<T.RingGeometry,T.MeshBasicMaterial>[]=[];
   for(let i=0;i<3;i++) {
@@ -136,7 +164,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     destination(rack,{view:'rack',id:RACK_ZONES[i].id});
     destination(robot,{view:'agv',id:AGV_UNITS[i].id});
     destination(truck,{view:'truck',id:TRUCK_UNITS[i].id});
-    shade(root,rackCentres[i],rackZ,12.53,3.91,.48);
+    shade(rackDetails,rackCentres[i],rackZ,12.53,3.91,.48);
     shade(robot,0,0,3.56,3.02,.55);
     shade(truck,4.45,0,13.71,4.77,.51);
     for(const x of [1.274,2.394,5.888,8.146]) shade(truck,x,0,1.73,3.71,.56);
@@ -156,7 +184,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
       root.add(cell);
       heats.push(cell);
       const d:HubTarget={view:'rack',id:RACK_ZONES[i].id,position:b.bayCode};
-      const tag=decal(root,b.bayCode,[x,y-.085,z+.909],.82,.136);
+      const tag=decal(rackDetails,b.bayCode,[x,y-.085,z+.909],.82,.136);
       solids.push(tag);
       targets.set(tag,d);
       const proxy=new T.Mesh(plane,mat);
@@ -173,7 +201,9 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
   for (const x of [-17.45,-4.05]) shade(root,x,11.92,3.8,3.91,.31);
   for (const x of [-11.26,-9.93]) shade(root,x,10.98,1.86,1.61,.43);
   shade(root,1.7,12.2,9,6.3,.31);
-  shade(root,8.27,12.14,5.1,3.37,.62);
+  shade(get('Forklift'),-.16,0,4.17,2.32,.62);
+  shade(get('TransferCart'),0,0,2.05,1.85,.54);
+  shade(get('BufferLoadF'),0,0,1.84,1.56,.42,.015);
   shade(root,19.5,-19.4,24,18.96,.42);
   const scans=readers.map(([x,z])=>{
     const beam=new T.Mesh(new T.BoxGeometry(.035,1.41,1.334),new T.MeshBasicMaterial({
@@ -187,6 +217,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
   const fog=scene.fog=new T.Fog(0xe5eef9,40,105);
   const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
   renderer.shadowMap.enabled=true;
+  renderer.localClippingEnabled=true;
   renderer.shadowMap.type=T.PCFSoftShadowMap;
   renderer.toneMapping=T.NeutralToneMapping;
   const env=skylights(renderer);
@@ -268,7 +299,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     const rect=canvas.getBoundingClientRect();
     pointer.set((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2);
     ray.setFromCamera(pointer,camera);
-    const hits=ray.intersectObjects([...solids,...empty],false);
+    const hits=ray.intersectObjects(rackDetails.visible?[...solids,...empty]:solids,false);
     for(const result of hits) {
       const mesh=result.object;
       let visible=true;
@@ -327,7 +358,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     const inset=Math.min(290,w*.36);
     if (!manual) {
       bounds.makeEmpty();
-      for (const id of ids) bounds.expandByPoint(world.set(...centre({id,view:'box'},t)));
+      for (const id of ids) bounds.expandByPoint(world.set(...centre(isWorkId(id)?{id,view:'work'}:{id,view:'box'},t)));
       bounds.getCenter(aim);
       aim.y+=.96;
       bounds.getSize(span);
@@ -362,13 +393,14 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
       } else {
         world.set(...centre(target,t));
         world.y+=target.view==='rack'?3.72:target.view==='truck'?2.29:target.view==='intake'?.78:
+          target.view==='work'?(tasks[target.id].area==='intake'?.52:1.6):
           target.view==='equipment'?equipment[target.id].size[1]*.5+.1:1.12;
       }
       world.project(camera);
       const x=(world.x+1)*.5*w, originalY=(1-world.y)*.5*h;
       let y=originalY;
       const overlaps=()=>occupied.some(([a,b])=>Math.abs(a-x)<132 && Math.abs(b-y)<(group?31:48));
-      if(group || view==='intake') {
+      if(group || view==='work') {
         const step=group ? 33 : 49;
         while(overlaps()) y-=step;
         if(y<99) {
@@ -399,8 +431,10 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
       const part=get(name);
       part.position.set(...pose.p);
       if(pose.scale) part.scale.set(...pose.scale);
-      if(pose.yaw!==undefined) part.rotation.y=pose.yaw;
-      if(pose.roll!==undefined) part.rotation.z=pose.roll;
+      if(pose.yaw!==undefined || pose.roll!==undefined || pose.pitch!==undefined) {
+        // Blender's XYZ order with its Z-up basis mapped onto the aisle's Y-up basis.
+        part.rotation.set(pose.pitch??0,pose.yaw??0,pose.roll??0,'YZX');
+      }
     }
     for(const beam of scans) beam.visible=false;
     for(let i=0;i<intakeCount;i++) {
@@ -412,8 +446,26 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
     const approach=rig ?? (selected && jobFor(selected.id));
     const dockLane=inside ? truckLane(inside) : approach && carrier(approach,t).x>4 ? approach.lane : -1;
     const close=follow && dockLane>=0;
+    const id=taskOf(selected);
+    const task=id ? tasks[id] : undefined;
+    const inAisle=follow && task?.area==='reserve';
+    // Section through the nearest face when the camera travels into an
+    // aisle. Only rows between the load and the lens are peeled away.
+    rackDetails.visible=!inAisle;
+    for (const [lane,{rack,cut,front}] of sections.entries()) {
+      const section=inAisle && task.lane===lane && t<reserveTasks[lane].start+22.2;
+      rack.visible=!section;
+      cut.visible=section;
+      for(const part of front) part.visible=!section;
+    }
+    get('VacantPallet').visible=!inAisle;
+    for(const box of BOX_CATALOG) if(box.bayCode) {
+      const job=jobFor(box.id);
+      get(box.code).visible=!inAisle || (!!job && t>=job.lift);
+    }
     const openTrucks=group?.map(id=>inTruck({id,view:'box'},t));
     for(let i=0;i<3;i++) {
+      get(rackNames[i]+'_Zone').visible=!inAisle;
       const peel=inside===TRUCK_UNITS[i].id || !!openTrucks?.includes(TRUCK_UNITS[i].id);
       get('Side'+(i+1)).visible=!peel;
       get('Canvas'+(i+1)).visible=!peel;
@@ -426,7 +478,7 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
       robots[i].material.color.set(carrier(jobs[i],t).carrying?0x00a3ff:0x04cca0);
       for(let j=0;j<12;j++) {
         const cell=heats[i*12+j],b=hub.snapshot.racks[i].bays[j];
-        cell.visible=heat;
+        cell.visible=heat && !inAisle;
         if(heat) cell.material.color.set(b.outgoing?0xf49314:b.status==='occupied'?0x116afa:0x1dcba1);
       }
     }
@@ -455,10 +507,15 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
       const station=selected.view==='equipment'?equipment[selected.id]:undefined;
       const crane=selected.view==='equipment' && selected.id.startsWith('sc-');
       centrePt.set(...centre(selected,t));
-      if(!wide && !station) centrePt.y+=rack?.8:selected.view==='agv'?.15:.44;
+      const work=selected.view==='work'?tasks[selected.id]:null;
+      if(!wide && !station) centrePt.y+=rack?.8:selected.view==='agv'?.15:
+        work?.area==='intake'?packScale*.53:work?.area==='reserve'?.69:work?.area==='staging'?.58:.44;
       if(station) extent.set(...station.size);
       else if(rack) extent.set(wide?8.85:2.02,wide?5.5:1.58,1.86);
       else if(truck && wide) extent.set(11.68,3.78,3.38);
+      else if(work?.area==='intake') extent.set(.615,.444,.474);
+      else if(work?.area==='reserve') extent.set(1.31,1.46,1.37);
+      else if(work?.area==='staging') extent.set(1.34,1.24,1.28);
       else if(selected.view==='agv') extent.set(2.23,1.4,1.86);
       else extent.set(1.26,.976,.909);
       selection.box.setFromCenterAndSize(centrePt,extent);
@@ -473,13 +530,24 @@ export async function mountHub(canvas:HTMLCanvasElement,layer:HTMLElement,tip:HT
             * (1-T.MathUtils.smoothstep(t,lift.loaded+1,lift.loaded+5)) : 0;
           camera.position.set(.47-.39*nearBay-.26*bed-1.39*lifting,.55-.42*nearBay+bed*(1.36-.34*lifting),1)
             .setLength(wide?(truck?30:20):9.8-3.03*nearBay);
-          if(station) {
-            // Stay inside the aisle as the lift comes down behind A/B/C.
-            const distance=crane ? Math.min(station.distance,-10.2-centrePt.z) : station.distance;
-            camera.position.set(crane?.035:.28,crane?.21:.56,1).setLength(distance);
+          if(station) camera.position.set(.28,.56,1).setLength(station.distance);
+          if(inAisle) {
+            const job=reserveTasks[task.lane];
+            const exit=T.MathUtils.smoothstep(centrePt.z,-16,-12.05);
+            const dx=T.MathUtils.clamp(centrePt.x-job.x,0,2.25);
+            camera.position.set((.1-dx*.115)*(1-exit)+exit*.19,.22+.29*exit,1).setLength(8.9+exit*1.45);
+          } else if(work?.area==='intake') {
+            const bench=T.MathUtils.smoothstep(centrePt.z,10,12.06);
+            const side=work.lane===0?1:-1;
+            camera.position.set(side*(.45+.41*bench),.65-.12*bench,1-1.25*bench).setLength(8.6-4.15*bench);
+          } else if(work?.area==='staging') {
+            camera.position.set(-.42,.48,1).setLength(10.8);
           }
         } else camera.position.sub(aim);
         aim.copy(centrePt);
+        if(!manual && crane) aim.x+=.62;
+        if(!manual && inAisle && work) aim.x-=T.MathUtils.smoothstep(centrePt.x-reserveTasks[work.lane].x,.3,2.2)*.87;
+        if(!manual && work?.area==='staging') aim.x+=.82;
         camera.position.add(aim);
         camera.setViewOffset(w,h,Math.min(146,w*.17),0,w,h);
         if(manual) save();

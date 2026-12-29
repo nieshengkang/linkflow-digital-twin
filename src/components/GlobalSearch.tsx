@@ -2,19 +2,18 @@ import type { Projection } from '../replay/projection';
 import type { Snapshot } from '../hub/snapshot';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { ArrowUpRight, Boxes, Bot, Grid2X2, Package, Search, SearchX, Truck, X } from 'lucide-react';
-import { groups, search, type Group, type SearchState } from '../data/search';
-import type { Destination } from '../data/operations';
+import { groups, search, type Group, type SearchState, type SearchItem } from '../data/search';
 import { Modal } from './Modal';
 
 interface Props {
   projection?: Projection | Snapshot;
   state: SearchState;
   onChange: (next: SearchState) => void;
-  onGo: (target: Destination) => void;
+  onGo: (target: SearchItem['target']) => void;
   onClose: () => void;
 }
 
-const icons = { box: Package, truck: Truck, rack: Boxes, slot: Grid2X2, agv: Bot };
+const icons = { box: Package, truck: Truck, rack: Boxes, slot: Grid2X2, agv: Bot, work:ArrowUpRight };
 
 export function GlobalSearch({ projection, state, onChange, onGo, onClose }: Props) {
   const { query, group, index } = state;
@@ -38,7 +37,7 @@ export function GlobalSearch({ projection, state, onChange, onGo, onClose }: Pro
         <input type="text" ref={input} value={query} autoComplete="off" spellCheck={false}
           role="combobox" aria-label="全局搜索" aria-expanded="true" aria-autocomplete="list" aria-controls="search-results"
           aria-activedescendant={results[index] ? 'result-' + index : undefined}
-          placeholder="搜索箱号、订单、车牌、库位、SKU 或机器人"
+          placeholder="搜索箱号、订单、车牌、库位、SKU 或设备编号"
           onChange={event => change({ query: event.target.value, index: 0 })}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing || !results.length) return;
@@ -57,7 +56,7 @@ export function GlobalSearch({ projection, state, onChange, onGo, onClose }: Pro
         <button type="button" className="key-close" onClick={onClose} aria-label="关闭搜索">Esc</button>
       </div>
       <div className="search-groups">
-        {(Object.keys(groups) as Group[]).map(key => (
+        {(Object.keys(groups) as Group[]).filter(key=>key!=='work'||(projection && 'work' in projection)).map(key => (
           <button key={key} type="button" className={'filter-chip' + (key === group ? ' active' : '')}
             aria-pressed={key === group}
             onClick={() => { change({ group: key, index: 0 }); input.current?.focus(); }}>

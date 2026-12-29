@@ -22,6 +22,8 @@ def _spur(m):
     # The first roller touches the long edge of the loop. Side guides start
     # downstream of the diverter so the existing return lane remains clear.
     for i in range(28):
+        if i in (24, 26):
+            continue
         m.cyl(chrome, 0, .989, 8.909+i*.128, .061, 1.205, 'x', 12)
     for s in sides:
         x = s*.63
@@ -35,7 +37,7 @@ def _spur(m):
             if z < 12:
                 m.box(blue, x, 1.026, z, .057, .196, .039)
             m.cyl(chrome, s*.679, .862, z, .031, .018, 'x', 6)
-        for z in (9.36, 12.12):
+        for z in (9.36, 11.63):
             m.box(iron, x, 1.07, z, .061, .194, .077)
             m.box(amber, x, 1.156, z, .103, .105, .08)
             m.cyl(glass, s*.572, 1.155, z, .031, .022, 'x', 10)
@@ -54,6 +56,16 @@ def _spur(m):
     m.cyl(steel, 0, .495, 11.4, .127, .491, 'x', 12)
     for i in range(6):
         m.cyl(iron, -.201+i*.08, .495, 11.4, .134, .019, 'x', 12)
+
+
+def _lift(m):
+    # Lateral transfer belts occupy the two gaps in the spur's last rollers.
+    for z in (-.099,.157):
+        m.box(amber,0,-.066,z,1.357,.098,.086)
+        m.box(rubber,0,-.01,z,1.363,.02,.09)
+        for s in sides:
+            m.cyl(iron,s*.665,-.05,z,.045,.092,'z',10)
+    m.box(steel,0,-.186,.028,.889,.142,.347)
 
 
 def _bin(m):
@@ -86,7 +98,7 @@ def _bench(m):
         m.box(steel, 1.112*s, .814, 0, .067, .143, .976)
         m.box(iron, 0, .863, .476*s, 2.237, .113, .046)
     m.box(steel, 0, .162, 0, 2.279, .055, .951)
-    m.box(white, 0, .928, 0, 2.42, .064, 1.062, .012)
+    m.box(white, 0, .928, -.115, 2.42, .064, 1.292, .012)
     m.box(steel, 0, .915, .532, 2.397, .027, .011)
     m.box(rubber, 0, .015, .93, 1.38, .026, .717, .012)
     for i in range(10):
@@ -108,12 +120,23 @@ def _bench(m):
         m.box(steel, -.365+width*.5, 1.533-i*.05, -.304, width, .014, .006)
         m.box(ice if i == 0 else sky, -.06, 1.533-i*.05, -.304, .066, .025, .006)
     m.box(green, .074, 1.449, -.304, .083, .102, .007)
-    m.box(iron, -.121, .979, -.155, .454, .037, .177)
+    m.box(iron, -.121, .979, -.275, .454, .037, .177)
     for i in range(4):
-        m.box(road, -.132, 1.001, -.217+i*.04, .39, .009, .026)
-    m.box(chrome, 0, .975, .25, .586, .03, .432)
+        m.box(road, -.132, 1.001, -.337+i*.04, .39, .009, .026)
+
+    # Shallow cross-rollers on the bench carry both incoming and finished work.
+    for i in range(26):
+        m.cyl(chrome,-1.176+i*.094,1.009,.14,.041,.525,'z',12)
+    for s in sides:
+        m.box(blue, 0, .999, .14+s*.269, 2.419, .078, .026)
+        m.box(steel, 0, 1.03, .14+s*.268, 2.423, .018, .031)
+    m.box(iron,.566,.952,.542,.147,.068,.207)
+    m.box(navy,.566,1.00565,.565,.127,.132,.092)
+    for s in sides:
+        m.box(blue,.566+.058*s,1.078,.566,.016,.075,.09)
 
     # Direct thermal printer, feed slot, protruding label and a tape dispenser.
+    start = len(m.v)
     m.box(iron, .813, 1.107, -.212, .417, .291, .46, .032)
     m.box(white, .813, 1.253, -.211, .425, .159, .469, .033)
     m.box(glass, .813, 1.334, -.236, .292, .009, .215)
@@ -123,12 +146,15 @@ def _bench(m):
     for j in range(11):
         m.box(iron, .738+j*.015, 1.111, .131, .004*(1+j%3), .039, .003)
     m.box(green, .945, 1.247, .027, .058, .022, .009)
+    m.v[start:] = [(x,z+.302,y) for x,z,y in m.v[start:]]
+    start = len(m.v)
     m.box(blue, .667, .995, .337, .369, .069, .143)
     m.cyl(amber, .756, 1.091, .337, .101, .092, 'z', 18)
     m.cyl(board, .756, 1.091, .337, .059, .106, 'z', 16)
     m.cyl(iron, .756, 1.091, .337, .042, .126, 'z', 14)
     m.box(chrome, .515, 1.068, .337, .025, .106, .132)
     m.strut(amber, (.758,1.19,.337), (.51,1.119,.337), .007, .079)
+    m.v[start:] = [(x-1.458,z+.768,y) for x,z,y in m.v[start:]]
 
     # Mount a small rack for consumables and the station's signal tower.
     for x in (-1.083, 1.083):
@@ -191,6 +217,11 @@ def _operator(m):
         m.box(iron, s*.206,.743,-.007,.039,.026,.137)
     m.shell(cloth, [(.796,.364,.225,.098,0,.021), (.871,.403,.253,.104,0,.021),
                     (.97,.358,.247,.102,0,.01)], 3)
+
+
+def _torso(m):
+    cloth, vest = 'Workwear twill', 'Lime high visibility'
+    band, skin = 'Reflective webbing', 'Warm skin'
     # Form-fitting fabric follows the forward lean. Separate webbing bands
     # run around the waist and continue from the back over each shoulder.
     m.shell(vest, [(.907,.412,.278,.105,0,.022), (.942,.418,.279,.106,0,.02),
@@ -211,6 +242,11 @@ def _operator(m):
     m.box(band, 0,1.289,.089,.109,.014,.003)
     m.cyl(cloth, 0,1.467,-.126,.087,.061)
     m.cyl(skin, 0,1.503,-.132,.062,.089)
+    m.v[:] = [(x,z,y-.917) for x,z,y in m.v]
+
+
+def _head(m):
+    skin, band = 'Warm skin', 'Reflective webbing'
     # Jaw, temples, hair, ears, safety glasses and a ribbed hard hat.
     m.shell(skin, [(1.507,.089,.107,.042,0,-.206), (1.552,.145,.179,.063,0,-.183),
         (1.613,.172,.207,.073,0,-.173), (1.693,.171,.176,.079,0,-.166)], 3)
@@ -227,31 +263,48 @@ def _operator(m):
                     (1.726,.156,.191,.069,0,-.174),(1.746,.091,.131,.042,0,-.176)], 4)
     m.box(orange, 0,1.742,-.174,.064,.022,.149,.009)
     m.box(band, 0,1.669,-.053,.102,.019,.008)
+    m.v[:] = [(x,z-.122,y-1.482) for x,z,y in m.v]
 
 
-def _arms(m, scan):
-    # A gloved hand stabilises the package. The free arm positions either
-    # the hand scanner or a printed label on the top face.
-    for s in sides:
-        raised = scan and s > 0
-        h = 1.321 if raised else 1.26
-        _tube(m, 'Workwear twill', [(s*.146,1.384,-.10,.061),(s*.206,1.37,-.099,.085),
-            (s*.236,1.298,-.123,.078), (s*.258,1.176,-.178,.061),
-            (s*.247,1.146,-.202,.064), (s*.224,1.156,-.269,.057),
-            (s*.158,h-.02,-.385,.043)])
-        _tube(m, iron, [(s*.17,h-.028,-.36,.05), (s*.148,h-.01,-.402,.043)], 8)
-        _tube(m, rubber, [(s*.153,h-.012,-.39,.036), (s*.125,h,-.437,.045),
-                          (s*.098,h,-.485,.039), (s*.088,h-.006,-.507,.027)], 8)
-        _tube(m, rubber, [(s*.113,h+.014,-.424,.023), (s*.066,h+.011,-.45,.016)], 7)
+def _upper(m):
+    # The local -Z axis points down the sleeve; nodes rotate as rigid links
+    # with fixed lengths from packAt's two-link reach calculation.
+    m.lathe('Workwear twill',0,0,0,[(-.352,.038),(-.323,.059),(-.296,.062),
+        (-.254,.057),(-.226,.064),(-.122,.073),(-.058,.081),(-.007,.083),
+        (.038,.068),(.066,.033)],'z',12)
+    m.cyl('Reflective webbing',0,0,-.162,.073,.025,'z',12)
+
+
+def _forearm(m):
+    m.lathe('Workwear twill',0,0,0,[(-.282,.036),(-.229,.042),(-.211,.04),
+        (-.165,.049),(-.102,.055),(-.044,.061),(.006,.06),(.039,.036)],'z',12)
+    m.lathe(iron,0,0,0,[(-.307,.032),(-.287,.041),(-.257,.042)],'z',10)
+    m.cyl(rubber,0,0,-.308,.033,.056,'z',10)
+
+
+def _glove(m):
+    m.box(rubber,0,.001,0,.08,.061,.099,.019)
+    for j in range(4):
+        m.box(rubber,-.029+j*.019,-.009,-.054,.019,.036,.044,.008)
+    m.box(iron,0,.031,.004,.054,.012,.058,.005)
+
+
+def _tool(m, scan):
+    m.strut(carbon,(0,-.067,.004),(0,.07,-.016),.036,.045)
     if scan:
-        m.strut(carbon, (.123,1.245,-.443), (.109,1.408,-.482), .052, .037)
-        m.box(blue,.111,1.411,-.507,.094,.068,.147,.014)
-        m.box(glass,.111,1.411,-.583,.083,.048,.015)
-        m.box(green,.111,1.449,-.461,.05,.008,.013)
+        m.box(blue,0,.067,-.077,.144,.067,.203,.012)
+        m.box(glass,0,.068,-.182,.093,.043,.014)
+        m.box(green,0,.101,-.024,.052,.007,.016)
+        m.box(iron,0,-.023,-.123,.125,.126,.091,.011)
+        m.box(rubber,0,-.091,-.123,.137,.013,.095)
     else:
-        m.box(white,0,1.242,-.494,.161,.006,.116)
-        for j in range(8):
-            m.box(iron,-.047+j*.013,1.247,-.507,.005,.003,.05)
+        m.cyl(orange,0,.059,-.123,.072,.067,'z',20)
+        m.cyl(white,0,.059,-.123,.042,.079,'z',14)
+        m.cyl(iron,0,.059,-.123,.029,.102,'z',12)
+        m.box(blue,0,.056,-.043,.052,.037,.094)
+        for s in sides:
+            m.box(blue,0,-.001,-.123+s*.043,.042,.139,.014)
+        m.cyl(rubber,0,-.064,-.123,.036,.069,'z',14)
 
 
 def _returns():
@@ -292,42 +345,67 @@ def _returns():
 
 
 def packing_area():
-    # Shared meshes on independently addressable station roots. The two
-    # moving loads stay in world space for the common browser / Blender rig.
+    # Keep the same two pre-admission cartons from the loop to the outbound
+    # bench. Set their physical dimensions before both GLB export and keying.
+    for key in ('Tote5','Tote1'):
+        nodes[key].scale=(.39,.39,.39)
     for n, (x, side) in enumerate(((-15.5,-1), (-6.,1)), 1):
         suffix = str(n)
         root = 'PackingLine'+suffix
         make_node(root, None, (x,0,0))
         _transfer(n, root, x)
-        def shared(key, build, at):
+        def shared(key, build, at, parent=root):
             if n == 1:
-                part = Part(key+suffix,root,at)
+                part = Part(key+suffix,parent,at)
                 build(part)
                 return part.finish()
-            return instance(key+'1',key+suffix,at,root)
+            return instance(key+'1',key+suffix,at,parent)
 
         cx = 1.95*side
         shared('Spur', _spur, (0,0,0))
+        shared('PackLift', _lift, (0,.985,12.08))
         shared('PackTable', _bench, (cx,0,11.94))
         shared('PackGuard', _fence, (side*3.421,0,11.38))
-        shared('PackBin', _bin, (cx-.776,.96,11.859)).scale=(.774,.774,.768)
+        shared('PackBin', _bin, (cx-.015,.19,12.053)).scale=(.774,.774,.768)
+        stop=Part('PackStop'+suffix,root,(side*3.07,1.065,12.08))
+        stop.box(amber,0,0,0,.055,.159,.575)
+        stop.box(rubber,-.036*side,.032,0,.017,.079,.532)
+        stop.finish()
         lettering('P-0'+suffix,root,(0,.869,12.519),.463,.123,paint,navy)
         lettering('PACK   /   0'+suffix,root,(cx-.688,1.867,11.541),.533,.091,paint,navy)
         for j, (dx,y,z,scale) in enumerate([
-            (0,.99,12.218,(.287,.264,.236)), (-.686,.19,12.013,(.428,.496,.344)),
-            (-.031,.19,11.986,(.386,.464,.308)), (-.686,.554,12.013,(.343,.392,.241)),
-            (-.773,.991,11.851,(.29,.264,.24))]):
+            (-.686,.19,12.013,(.428,.496,.344)), (-.686,.554,12.013,(.343,.392,.241)),
+            (-.015,.221,12.053,(.29,.264,.24))]):
             instance('Parcel','PackStock'+suffix+'_'+str(j),(cx+dx,y,z),root).scale=scale
-        operator=shared('Packer', _operator, (cx+side*.085,0,12.711))
-        operator.rotation_euler.z=side*.174
-        arms=Part('PackSleeves'+suffix,operator.name)
-        _arms(arms,n==1)
-        arms.finish()
-        moving='PackLoad'+suffix
-        make_node(moving,None,(x,1.05,10.5))
+        shared('Packer', _operator, (cx,0,12.74))
+        torso=shared('PackTorso', _torso, (cx,.917,12.74))
+        shared('PackHead', _head, (0,.565,-.122), torso.name)
+        for name,build in [('PackUpper',_upper),('PackFore',_forearm),('PackHand',_glove)]:
+            for hand in ('L','R'):
+                key=name+suffix+hand
+                if key==name+'1L':
+                    m=Part(key,root)
+                    build(m)
+                    m.finish()
+                else:
+                    instance(name+'1L',key,(0,0,0),root)
+        tool=Part('PackTool'+suffix,root)
+        _tool(tool,n==1)
+        tool.finish()
         if n == 1:
-            instance('Parcel','PackParcel1',(0,0,0),moving).scale=(.525,.523,.478)
+            label=Part('PackLabel',root)
+            label.box(white,0,0,0,.138,.002,.092)
+            for j in range(11):
+                label.box(iron,-.053+j*.0105,.0014,-.009,.003*(1+j%3),.0007,.042)
+            label.box(navy,-.013,.0014,.024,.077,.0007,.007)
+            label.finish()
+            line=Part('PackScan',root)
+            line.box(red,0,.002,0,.217,.003,.009)
+            line.finish()
         else:
-            instance('PackBin1','PackCrate2',(0,0,0),moving)
-            instance('Parcel','PackParcel2',(0,.04,0),moving).scale=(.39,.345,.321)
+            seal_strip=Part('PackSeal',root)
+            seal_strip.box(orange,0,0,0,.322,.002,.06)
+            for j in range(8):
+                seal_strip.box(white,-.14+.04*j,.0014,0,.017,.0007,.019)
+            seal_strip.finish()
     _returns()

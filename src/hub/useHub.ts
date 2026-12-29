@@ -3,9 +3,10 @@ import { duration, initialTime, jobs } from './plan';
 import { snapshotAt } from './snapshot';
 import type { Destination } from '../data/operations';
 import type { StationId } from './equipment';
+import { tasks, type WorkId, type WorkTarget } from './work';
 
 export type HubView = 'all' | 'reserve' | 'storage' | 'intake' | 'staging' | 'shipping';
-export type HubTarget = Destination | {view:'intake'; id:string; position?:undefined}
+export type HubTarget = Destination | WorkTarget | {view:'intake'; id:string; position?:undefined}
   | {view:'equipment'; id:StationId; position?:undefined};
 export type CameraState = {eye:[number,number,number]; aim:[number,number,number]};
 
@@ -50,8 +51,18 @@ export function useHub(blocked:boolean) {
     follow(!!target && track);
     if (track) orbit.current=null;
   }
+  function followWork(id:WorkId,at?:number,play=false) {
+    if(at!==undefined) seek(at);
+    if(play) setPaused(false);
+    setComparing(false);
+    setHeat(false);
+    setView(tasks[id].area);
+    // After drop-off the return leg belongs to the empty forklift.
+    const back=id==='PL-03' && at===tasks[id].cues.at(-1)?.[1];
+    pick(back?{view:'equipment',id:'fl-01'}:{view:'work',id},true);
+  }
   return {snapshot,time,head,speed,setSpeed,stopped,paused,seek,toggle:()=>setPaused(p=>!p),
-    selection,pick,following,follow,view,setView,orbit,labels,setLabels,heat,setHeat,
+    selection,pick,following,follow,followWork,view,setView,orbit,labels,setLabels,heat,setHeat,
     comparing,setComparing,group,setGroup};
 }
 export type Hub=ReturnType<typeof useHub>;

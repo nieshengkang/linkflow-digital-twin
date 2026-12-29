@@ -2,8 +2,9 @@ import { liveData, type Projection } from '../replay/projection.ts';
 import type { Snapshot } from '../hub/snapshot.ts';
 import { isCarried } from './mockData.ts';
 import type { Destination } from './operations.ts';
+import type { WorkTarget } from '../hub/work.ts';
 
-export const groups = { all: '全部', box: '货物', truck: '车辆', rack: '货架与库位', slot: '装载位', agv: '机器人' };
+export const groups = { all: '全部', box: '货物', truck: '车辆', rack: '货架与库位', slot: '装载位', agv: '机器人', work:'场内交接' };
 export type Group = keyof typeof groups;
 export interface SearchState {
   query: string;
@@ -16,7 +17,7 @@ export interface SearchItem {
   title: string;
   subtitle: string;
   location: string;
-  target: Destination;
+  target: Destination | WorkTarget;
   keys: string[];
 }
 
@@ -72,6 +73,12 @@ function buildIndex(snapshot?: Projection | Snapshot) {
     });
   }
 
+  if(snapshot && 'work' in snapshot) for(const task of snapshot.work) {
+    const {id,name,device,source,destination,holder,phase}=task;
+    items.push({group:'work',title:id+' · '+name,subtitle:device+'　'+source+' → '+destination,
+      location:holder+' · '+phase,target:{view:'work',id},
+      keys:[id,source,destination,device,holder,id.replace('RS-','SC-')]});
+  }
   // Exact identifiers win over related positions containing the same reference.
   const index = items.map(item => ({
     item, keys: item.keys.map(normalize),

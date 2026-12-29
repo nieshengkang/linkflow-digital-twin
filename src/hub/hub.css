@@ -73,8 +73,8 @@
 .hub-field [data-marker="1"] {--accent:#007661}
 .hub-field [data-marker="2"] {--accent:#7940d3}
 .hub-field .hub-pin[data-marker] {border-color:var(--accent)}
-.hub-pin:is([data-marker],.pin-intake)::before {height:var(--stem,14px);background:var(--accent);width:1px}
-.hub-pin:is([data-marker],.pin-intake)::after {top:calc(100% + var(--stem,14px))}
+.hub-pin:is([data-marker],.pin-work)::before {height:var(--stem,14px);background:var(--accent);width:1px}
+.hub-pin:is([data-marker],.pin-work)::after {top:calc(100% + var(--stem,14px))}
 .hub-watch {padding:11px 12px 9px 16px;border-bottom:1px solid #dbe4f2;position:relative}
 .hub-watch::before {content:"";position:absolute;inset:12px auto 12px 7px;width:3px;background:var(--accent);border-radius:4px}
 .hub-watch>div {display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -85,7 +85,7 @@
 .hub-comparison footer button:last-child {background:#ecf3ff;color:#154fc3}
 @container (max-height:460px) {
   .hub-watch {padding-block:5px}
-  .hub-comparison footer {display:none}
+  .hub-comparison footer {padding-block:5px}
 }
 .hub-cameras {position:absolute;left:13px;top:13px;gap:2px;padding:3px}
 .hub-cameras i {height:15px;border-left:1px solid #d4e0ee;margin:0 2px}
@@ -109,6 +109,19 @@
 .hub-foot select {cursor:pointer;height:29px;border:0;outline-color:#2563eb;background:none;font:600 12px var(--font-sans);color:inherit}
 .hub-select {padding-inline:8px;color:#124fc8;gap:3px}
 .hub-select select {width:120px;text-overflow:ellipsis}
+.hub-field .work-link {padding:0 11px;color:#17499d}
+.work-link b {color:#067e68}
+.work-link:hover {background:#e1edff}
+.work-jumps {display:flex;flex-wrap:wrap;gap:5px;margin:11px 0 7px}
+.hub-field .work-jumps button {flex:1 0 22%;font-size:11px;padding:5px 2px;border-radius:6px;color:#264677;background:#ebf2fb}
+.hub-field .work-jumps button:hover,.hub-field .work-jumps button[aria-pressed=true] {color:white;background:#2362da}
+.hub-field .hub-comparison footer button {color:#1551b0;background:#ebf2ff}
+.hub-field .hub-comparison footer button:hover {background:#dce9ff}
+@container(max-width:790px){
+  .hub-field .work-link {padding:0 6px}
+  .hub-field .work-link svg {display:none}
+  .hub-time input {width:11cqw}
+}
 .hub-zoom {padding:3px;margin-left:auto}
 .hub-info {position:absolute;right:13px;top:58px;width:min(267px,36%);overflow:auto;max-height:calc(100% - 118px);color:#142d52;border-radius:14px;background:#fffffff5;scrollbar-width:thin}
 .hub-info header,.hub-info footer {padding:10px 12px;gap:6px}

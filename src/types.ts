@@ -21,6 +21,7 @@ export interface ActivityEvent {
   detail: string;
   targetView?: ViewId;
   targetId?: string;
+  handoff?: {id:import('./hub/work').WorkId;at:number};
 }
 
 export interface HourlyThroughputPoint {

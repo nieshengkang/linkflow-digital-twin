@@ -4,30 +4,74 @@ import { ArrowUpRight, Bot, Boxes, Focus, Grid3X3, Layers, MapPin, Minus, Packag
 import type { Destination } from '../data/operations';
 import { cargoPhase } from '../data/journey';
 import { IssueLink } from '../components/IssueCenter';
-import { beltSpeed, departures, duration, intakeId, intakeIndex, intakeScan, jobFor, jobs, truckLane, spurs, spurSeconds } from './plan';
+import { beltSpeed, departures, duration, intakeIndex, intakeScan, jobFor, jobs, truckLane } from './plan';
 import type { Hub, HubTarget, HubView } from './useHub';
 import { equipment, stationRows } from './equipment';
+import { cueTime, elapsedText as formatTime, isWorkId, taskOf, tasks, type WorkId } from './work';
 import type { mountHub } from './scene';
 import './hub.css';
 
 const modes = [['all','全仓',Warehouse],['reserve','立体库',Container],['storage','货架',Boxes],
   ['intake','分拣包装',ScanLine],['staging','集货',Forklift],['shipping','月台',Truck]] as const;
-const icons={box:Package,rack:Boxes,agv:Bot,truck:Truck,equipment:Factory,intake:Package};
+const icons={box:Package,rack:Boxes,agv:Bot,truck:Truck,equipment:Factory,intake:Package,work:Package};
 const names={box:'货物',rack:'货架',agv:'机器人',truck:'车辆'};
-const formatTime=(s:number)=>'0'+Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 interface Props {
   hub: Hub;
   onGo:(target:Destination)=>void;
   onTrace:(id:string)=>void;
 }
 
+function WorkOptions({hub,current}:{hub:Hub;current?:string}) {
+  return <optgroup label="场内交接 · 单独统计">
+    {hub.snapshot.work.map(w=><option key={w.id} value={w.id}
+      disabled={!!current && current!==w.id && hub.group.includes(w.id)}>{w.id} · {w.phase}</option>)}
+  </optgroup>;
+}
+
+function WorkCues({id,hub}:{id:WorkId;hub:Hub}) {
+  const task=tasks[id];
+  return <div className="work-jumps" aria-label="作业关键帧">
+    {task.cues.map(([name,at])=>{
+      return <button key={name} title={cueTime(at)+' · 定位并暂停'} aria-pressed={Math.abs(hub.time-at)<.25}
+        onClick={()=>hub.followWork(id,at)}>{name}</button>;
+    })}
+  </div>;
+}
+
+function WorkInfo({hub,id,close,onTrace}:{hub:Hub;id:WorkId;close:()=>void;onTrace:Props['onTrace']}) {
+  const task=tasks[id], w=hub.snapshot.work.find(line=>line.id===id)!;
+  const latest=w.events.at(-1);
+  return <section className="hub-info" aria-label="场内货物追踪">
+    <header><Package size={18}/><strong>{id}</strong><span>{w.phase}</span>
+      <button onClick={close} aria-label="关闭三维数据"><X size={15}/></button></header>
+    <div className="hub-body">
+      <div className="hub-pair"><span>路径</span><b>{w.source} → {w.destination}</b></div>
+      <div className="hub-pair"><span>当前承载</span><b>{w.holder}</b></div>
+      <div className="hub-pair"><span>货底高度</span><b>{w.p[1].toFixed(2)} m</b></div>
+      {latest && <div className="hub-pair"><span>最近节点</span><b>{cueTime(latest.at)} · {latest.phase}</b></div>}
+      <WorkCues id={id} hub={hub}/>
+      <div className="hub-links">
+        <button onClick={()=>hub.pick({view:'equipment',id:task.station},true)}><Factory size={14}/>{w.device}</button>
+        <button onClick={()=>onTrace(id)}><Route size={14}/>交接记录</button>
+      </div>
+    </div>
+    <footer>
+      <button onClick={()=>hub.pick({view:'work',id},!hub.following)} aria-pressed={hub.following}>
+        <Focus size={14}/>{hub.following?'取消跟随':'定位跟随'}</button>
+      <button onClick={()=>hub.followWork(id,Math.max(0,task.cues[0][1]-3.5),true)}><Play size={14}/>演示作业</button>
+    </footer>
+  </section>;
+}
+
 function Comparison({hub,close}:{hub:Hub;close:()=>void}) {
   const {group,setGroup,snapshot:{boxes}}=hub;
   return <section className="hub-info hub-comparison" aria-label="多货追踪">
-    <header><Layers size={17}/><strong>多货追踪</strong><span>已选 3 / {boxes.length}</span>
+    <header><Layers size={17}/><strong>多货追踪</strong><span>3 件同屏</span>
       <button aria-label="关闭多货追踪" onClick={close}><X size={15}/></button></header>
     {group.map((id,index)=>{
-      const box=boxes.find(b=>b.id===id)!;
+      const work=hub.snapshot.work.find(w=>w.id===id);
+      const box=boxes.find(b=>b.id===id);
+      const label=work?.id ?? box!.code;
       return <div className="hub-watch" key={index} data-marker={index}>
         <div>
           <select aria-label={'追踪货物 '+(index+1)} value={id}
@@ -36,62 +80,65 @@ function Comparison({hub,close}:{hub:Hub;close:()=>void}) {
               hub.orbit.current=null;
               setGroup(group.map((v,i)=>i===index?next:v));
             }}>
+            <WorkOptions hub={hub} current={id}/>
             {boxes.map(b=><option key={b.id} value={b.id} disabled={id!==b.id && group.includes(b.id)}>
               {b.code} · {cargoPhase(b)}</option>)}
           </select>
-          <button onClick={()=>hub.pick({view:'box',id},true)} aria-label={'跟随 '+box.code}>
+          <button onClick={()=>hub.pick(isWorkId(id)?{view:'work',id}:{view:'box',id},true)} aria-label={'跟随 '+label}>
             <Focus size={14}/>跟随</button>
         </div>
-        <small>{box.locationLabel}</small>
+        <small>{work ? work.holder+' · '+work.phase : box!.locationLabel}</small>
       </div>;
     })}
-    <footer><button onClick={()=>{hub.orbit.current=null;setGroup(jobs.map(j=>j.id));}}>恢复本批出库</button></footer>
+    <footer><button onClick={()=>{hub.orbit.current=null;setGroup(['RS-01','IN-06','PL-03']);}}>对比场内交接</button>
+      <button onClick={()=>{hub.orbit.current=null;setGroup(jobs.map(j=>j.id));}}>恢复本批出库</button></footer>
   </section>;
 }
 
 function Inspector({hub,onGo,onTrace,close}:Props & {close:()=>void}) {
   const target=hub.selection!;
+  if(target.view==='work') return <WorkInfo id={target.id} hub={hub} close={close} onTrace={onTrace}/>;
   if(target.view==='equipment') {
     const id=target.id;
-    const spur=id==='p-01'?spurs[0]:id==='p-02'?spurs[1]:null;
+    const work=taskOf(target);
     return <section className="hub-info" aria-label="作业区三维数据">
       <header><Factory size={18}/><strong>{equipment[id].name}</strong><span>仿真</span>
         <button onClick={close} aria-label="关闭三维数据"><X size={15}/></button></header>
       <div className="hub-body">
         {stationRows(id,hub.time).map(([key,value])=>
           <div key={key} className="hub-pair"><span>{key}</span><b>{value}</b></div>)}
+        {work && <><WorkCues hub={hub} id={work}/><div className="hub-links">
+          <button onClick={()=>hub.followWork(work)}><Package size={13}/>追踪 {work}</button>
+          <button onClick={()=>onTrace(work)}><Route size={13}/>交接记录</button>
+        </div></>}
+        {id==='buffer' && <div className="hub-links"><button onClick={()=>hub.followWork('PL-03')}>追踪 PL-03</button></div>}
         {id==='as-rs' && <div className="hub-stops">{(['sc-01','sc-02'] as const).map(crane=>
           <button key={crane} onClick={()=>hub.pick({view:'equipment',id:crane},true)}>{equipment[crane].name}</button>)}</div>}
       </div>
       <footer>
         <button onClick={()=>hub.pick(target,!hub.following)} aria-pressed={hub.following}>
           <Focus size={14}/>{hub.following?'取消跟随':'定位跟随'}</button>
-        {spur?<button onClick={()=>{hub.pick({view:'intake',id:intakeId(spur.index)},true);
-          hub.seek(spur.turn+.95);}}>查看分流</button>:<button onClick={close}>返回场景</button>}
+        {work?<button onClick={()=>hub.followWork(work,Math.max(0,tasks[work].cues[0][1]-3.5),true)}>
+          <Play size={14}/>演示作业</button>:<button onClick={close}>返回场景</button>}
       </footer>
     </section>;
   }
   if(target.view==='intake') {
     const i=intakeIndex(target.id);
-    const {active,next,seconds,spur}=intakeScan(i,hub.time);
-    const diverted=spur && hub.time>=spur.turn;
-    const atBench=spur && hub.time>=spur.turn+spurSeconds;
+    const {active,next,seconds}=intakeScan(i,hub.time);
     const scanAt=seconds===null ? null : hub.time+seconds;
     return <section className="hub-info" aria-label="入库预检数据">
       <header><ScanLine size={18}/><strong>{target.id}</strong>
-        <span>{atBench?'已到工位':diverted?'转入支线':active<0?'分拣输送中':'0'+(active+1)+' 号读码中'}</span>
+        <span>{active<0?'分拣输送中':'0'+(active+1)+' 号读码中'}</span>
         <button onClick={close} aria-label="关闭三维数据"><X size={15}/></button></header>
       <div className="hub-body">
         <div className="hub-pair"><span>预检件</span><b>{i%3?'封装纸箱':'缠膜托盘'} · 未入账</b></div>
-        {diverted ? <div className="hub-pair"><span>移载方式</span><b>顶升横移</b></div>
-          : <div className="hub-pair"><span>环线线速</span><b>{beltSpeed.toFixed(2)} m/s</b></div>}
+        <div className="hub-pair"><span>环线线速</span><b>{beltSpeed.toFixed(2)} m/s</b></div>
         {next!==null && <div className="hub-pair"><span>下个读码器</span><b>0{next+1} 号 · {seconds.toFixed(1)} 秒后</b></div>}
-        {spur && <div className="hub-pair"><span>目标工位</span><b>{spur.name} · 包装复核</b></div>}
       </div>
       <footer>
         <button onClick={()=>hub.pick(target,!hub.following)}><Focus size={14}/>{hub.following?'取消跟随':'定位跟随'}</button>
         {scanAt!==null && <button onClick={()=>{hub.pick(target,true);hub.seek(scanAt>duration?scanAt-32:scanAt);}}>查看扫码帧</button>}
-        {spur && next===null && <button onClick={()=>{hub.pick(target,true);hub.seek(spur.turn+.95);}}>查看分流</button>}
       </footer>
     </section>;
   }
@@ -182,11 +229,11 @@ export function HubStage({hub,onGo,onTrace}:Props) {
   const localTags:Partial<Record<HubView,HubTarget[]>>={
     reserve:[{view:'equipment',id:'sc-01'},{view:'equipment',id:'sc-02'}],
     intake:[{view:'equipment',id:'p-01'},{view:'equipment',id:'p-02'},
-      ...spurs.map(s=>({view:'intake' as const,id:intakeId(s.index)}))],
-    staging:[{view:'equipment',id:'fl-01'},{view:'equipment',id:'buffer'}],
+      {view:'work',id:'IN-06'},{view:'work',id:'IN-02'}],
+    staging:[{view:'equipment',id:'fl-01'},{view:'equipment',id:'buffer'},{view:'equipment',id:'pt-01'}],
     shipping:snapshot.trucks.map(truck=>({view:'truck',id:truck.id})),
   };
-  const tags:HubTarget[]=compare ? hub.group.map(id=>({view:'box',id})) : localTags[hub.view] ?? [
+  const tags:HubTarget[]=compare ? hub.group.map((id):HubTarget=>isWorkId(id)?{view:'work',id}:{view:'box',id}) : localTags[hub.view] ?? [
     ...jobs.map(j=>({view:'box' as const,id:j.id})),
     {view:'agv',id:'agv-03'},{view:'rack',id:'rack-c'},{view:'truck',id:'trk-02'},
     {view:'agv',id:'agv-01'},{view:'truck',id:'trk-03'},
@@ -238,12 +285,16 @@ export function HubStage({hub,onGo,onTrace}:Props) {
           {[.5,1,2,4].map(v=><option key={v} value={v}>{v}×</option>)}</select>
       </div>
       <label className="hub-select"><MapPin size={14}/>
-        <select aria-label="三维追踪货物" value={selection?.view==='box'?selection.id:''}
-          onChange={e=>e.target.value?hub.pick({view:'box',id:e.target.value},true):change('all')}>
+        <select aria-label="三维追踪货物" value={selection?.view==='box'||selection?.view==='work'?selection.id:''}
+          onChange={e=>isWorkId(e.target.value)?hub.followWork(e.target.value):e.target.value?hub.pick({view:'box',id:e.target.value},true):change('all')}>
           <option value="">追踪货物</option>
+          <WorkOptions hub={hub}/>
           {snapshot.boxes.map(b=><option key={b.id} value={b.id}>{b.code} · {cargoPhase(b)}</option>)}
         </select>
       </label>
+      <button type="button" className="hub-select work-link" onClick={()=>onTrace(taskOf(selection) ?? 'PL-03')}>
+        <Route size={14}/>场内交接 <b>{snapshot.work.filter(w=>w.done).length}/{snapshot.work.length}</b>
+      </button>
       {status==='ready' && <div className="hub-zoom">
         <button title="拉近" aria-label="拉近全仓" onClick={()=>api.current?.zoom(.78)}><Plus size={16}/></button>
         <button title="拉远" aria-label="拉远全仓" onClick={()=>api.current?.zoom(1.26)}><Minus size={16}/></button>

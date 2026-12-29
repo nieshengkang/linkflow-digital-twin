@@ -7,6 +7,9 @@ import { search } from '../src/data/search.ts';
 import { bayPoint, carrier, cargoPoint, departures, duration, exitTime, goods, hoist, initialTime, jobs,
   posesAt, slotPoint, tote, travel, intakeScan, intakeCount, intakeId, readers, spurs, spurSeconds,
   stackerAt } from '../src/hub/plan.ts';
+import { packAt, packSteps } from '../src/hub/packing.ts';
+import { reserveAt, reserveTasks } from '../src/hub/reserve.ts';
+import { palletAt } from '../src/hub/forklift.ts';
 import { clockAt, snapshotAt } from '../src/hub/snapshot.ts';
 
 const day=new Date(2026,11,22).getTime();
@@ -38,7 +41,7 @@ test('12 件预检货物只在光束范围内读码，预测的下次读码时�
     }
   }
 });
-test('IN-06、IN-02 各完成一次读码后分流，沿各自支线停在前件后方，后续无虚假读码',()=>{
+test('IN-06、IN-02 各读码一次，沿支线送至对应包装员，原件经贴标或压封进入成品辊道',()=>{
   assert.deepEqual(spurs.map(s=>[intakeId(s.index),s.name,s.x]),[
     ['IN-06','P-01',-15.5],['IN-02','P-02',-6],
   ]);
@@ -56,7 +59,8 @@ test('IN-06、IN-02 各完成一次读码后分流，沿各自支线停在前件
     near(belt(0),[0,1.05,8.03]);
     near(belt(1.5),[0,1.05,8.03]);
     near(belt(1.8),[0,.985,8.03]);
-    const visits=[];
+    const visits=[],holders=[];
+    const handoff=turn+spurSeconds;
     let lastReader=-1,previous=tote(index,0).p;
     for(let frame=0;frame<=duration*25;frame++) {
       const t=frame/25;
@@ -71,17 +75,34 @@ test('IN-06、IN-02 各完成一次读码后分流，沿各自支线停在前件
       assert.ok(distance(p,previous)<.06,'分流跳帧 '+intakeId(index)+' @ '+t);
       if(t>=turn) {
         assert.equal(active,-1);
-        assert.equal(p[0],x);
-        assert.equal(p[1],1.05);
-        assert.ok(p[2]>=previous[2] && p[2]<=10.52);
-        const ahead=posesAt(t)['PackLoad'+(lane+1)].p;
-        near(ahead,[x,1.05,11.9]);
-        assert.ok(ahead[2]-p[2]>1.35);
-        if(t>=turn+spurSeconds) near(p,[x,1.05,10.52]);
+        if(t<handoff) {
+          assert.equal(p[0],x);
+          assert.equal(p[1],1.05);
+          assert.ok(p[2]>=previous[2] && p[2]<=10.52);
+        } else {
+          const pack=packAt(lane,t);
+          near(p,pack.p);
+          if(holders.at(-1)!==pack.holder) holders.push(pack.holder);
+        }
       }
       previous=p;
     }
     assert.deepEqual(visits,[reader]);
+    const station=spurs[lane].name;
+    assert.deepEqual(holders,['上料辊道','包装员','成品辊道'].map(stage=>station+' · '+stage));
+    const done=packAt(lane,duration);
+    assert.ok(done.done);
+    // Labels and tape are children of the station, while the tote is in world space.
+    const mark=lane===0?'PackLabel':'PackSeal';
+    const result=posesAt(duration);
+    const [dx,y,z]=result[mark].p;
+    const [cx,cy,cz]=result['Tote'+index].p;
+    assert.ok(Math.abs(x+dx-cx)<.3 && Math.abs(cz-z)<.24 && y>cy);
+    near([cx,cy,cz],done.p);
+    for(const [,at] of packSteps(lane)) {
+      if(at<handoff) continue;
+      near(posesAt(at)['Tote'+index].p,packAt(lane,at).p);
+    }
   }
 });
 function hubModel() {
@@ -111,9 +132,11 @@ test('扩建 GLB 的立体库七排七列、两台堆垛机、包装线、暂存
   const children=node=>new Map(node.children.map(i=>[asset.nodes[i].name,asset.nodes[i]]));
   const roots=children({children:asset.scenes[asset.scene??0].nodes});
   for(const name of ['HighBay','RoofTruss','FireMain','ColdStore','Staging','Stacker1','Stacker2',
-    'PackingLine1','PackingLine2','PackLoad1','PackLoad2']) assert.ok(roots.has(name),name);
-  assert.ok(children(roots.get('Staging')).has('Forklift'));
-  assert.ok(children(roots.get('Staging')).has('BufferLoadC'));
+    'PackingLine1','PackingLine2','ReserveLoad1','ReserveLoad2']) assert.ok(roots.has(name),name);
+  assert.equal([...roots.keys()].filter(k=>/^Tote\d+$/.test(k)).length,intakeCount);
+  assert.ok(![...roots.keys()].some(k=>k.startsWith('PackLoad')),'包装线应复用原预检件');
+  const staging=children(roots.get('Staging'));
+  for(const name of ['Forklift','BufferLoadC','BufferLoadF','TransferCart']) assert.ok(staging.has(name),name);
   const high=children(roots.get('HighBay'));
   assert.equal([...high.keys()].filter(k=>k.startsWith('RackBank')).length,7);
   assert.equal([...high.keys()].filter(k=>k.startsWith('HighStock')).length,49);
@@ -136,42 +159,34 @@ test('扩建 GLB 的立体库七排七列、两台堆垛机、包装线、暂存
     near(high.get('StackerTrack'+n).translation,[mast.translation[0],0,-19.9]);
     const station=roots.get('PackingLine'+n);
     near(station.translation,[spur.x,0,0]);
-    assert.ok(children(station).has('Spur'+n));
-    assert.ok(children(station).has('Transfer'+n));
-    assert.ok(children(station).has('Packer'+n));
+    const parts=children(station);
+    for(const key of ['Spur','Transfer','Packer','PackTorso','PackLift','PackTool']) assert.ok(parts.has(key+n),key+n);
+    assert.ok(parts.has(i===0?'PackLabel':'PackSeal'));
   }
 });
-test('两台堆垛机逐帧保持水平、垂直行程及轨道约束，每 44 秒完整循环一次',()=>{
+test('88 秒内两台堆垛机错峰取货，各自完成一次交接并空载回程',()=>{
   assert.equal(duration,88);
-  for(let i=0;i<2;i++) {
-    const x=i===0?-12.75:.75;
-    const stops=[[],[]];
+  assert.equal(reserveTasks.length,2);
+  assert.notEqual(reserveTasks[0].start,reserveTasks[1].start);
+  for(const [i,task] of reserveTasks.entries()) {
+    const owners=[];
     let previous=stackerAt(i,0);
     for(let frame=0;frame<=duration*25;frame++) {
-      const t=frame/25, state=stackerAt(i,t);
-      const {y,z,stopped,targetLevel}=state;
-      const pose=posesAt(t);
-      assert.equal(state.x,x);
-      near(pose['Stacker'+(i+1)].p,[x,0,z]);
-      near(pose['Carriage'+(i+1)].p,[0,y,0]);
-      assert.ok(z>=-25-1e-6 && z<=-14.8+1e-6 && y>=.62-1e-6 && y<=10.4+1e-6);
+      const t=frame/25, state=stackerAt(i,t), load=reserveAt(i,t);
+      const {y,z,targetLevel}=state;
+      assert.equal(state.x,i===0?-12.75:.75);
+      assert.ok(z>=-25-1e-6 && z<=-12.05+1e-6 && y>=.62-1e-6 && y<=10.4+1e-6);
       assert.ok(Math.hypot(y-previous.y,z-previous.z)<.081,'堆垛机 '+(i+1)+' 跳帧 @ '+t);
       assert.ok(Number.isInteger(targetLevel) && targetLevel>=1 && targetLevel<=7);
-      if(stopped) {
-        const depth=Math.round((-14.8-z)/1.7);
-        near([y,z],[.62+(targetLevel-1)*1.63,-14.8-depth*1.7]);
-        if(!previous.stopped) stops[Math.floor(t/44)].push([depth,targetLevel]);
-      }
-      if(t>=44) {
-        const prior=stackerAt(i,t-44);
-        near([y,z],[prior.y,prior.z]);
-        assert.equal(stopped,prior.stopped);
-        assert.equal(targetLevel,prior.targetLevel);
+      if(owners.at(-1)!==load.holder) {
+        owners.push(load.holder);
+        if(load.holder===task.station) near([z,load.p[2]],[-12.05,-12.05]);
       }
       previous=state;
     }
-    const route=i===0 ? [[6,2],[0,6],[4,7],[0,1],[1,5]] : [[0,7],[4,2],[6,5],[0,3],[5,3]];
-    assert.deepEqual(stops,[route,route]);
+    assert.deepEqual(owners,[task.source,task.crane,task.station]);
+    assert.ok(previous.stopped && !previous.carrying && reserveAt(i,duration).done);
+    near([previous.y,previous.z],[task.homeY,task.homeZ]);
   }
 });
 test('按 25 fps 检查 2200 帧，三台车体互不碰撞，取货、移交及装车连续',()=>{
@@ -179,6 +194,14 @@ test('按 25 fps 检查 2200 帧，三台车体互不碰撞，取货、移交及
   for(let frame=0;frame<=duration*25;frame++){
     const t=frame/25;
     const base=posesAt(t);
+    // Check the assembled rig as well as each standalone motion model.
+    for(const i of [0,1]) {
+      const n=i+1, {x,y,z}=stackerAt(i,t);
+      near(base['Stacker'+n].p,[x,0,z]);
+      near(base['Carriage'+n].p,[0,y,0]);
+      near(base['ReserveLoad'+n].p,reserveAt(i,t).p);
+    }
+    near(base.BufferLoadF.p,palletAt(t).p);
     const devices=jobs.map(j=>carrier(j,t));
     for(const job of jobs) {
       const at=cargoPoint(job.box,t);

@@ -7,6 +7,10 @@ MID_Z = -19.90
 PITCH = 1.70
 TIERS = tuple(.62 + 1.63 * i for i in range(7))
 STACKERS = ((-12.75, -16.50, 7.14), (.75, -23.30, 3.88))
+# One-based addresses in the same order as reserveTasks in reserve.ts.
+RETRIEVALS = ((3, 3, 6), (6, 4, 4))
+PORT_Z = -12.05
+TABLE_Y = .84
 
 # Each shared mesh represents one vertical stack. A full-height opening
 # between two rack frames contains seven pallet addresses, including gaps.
@@ -67,13 +71,19 @@ def _rack(name, pos, enamel):
     rack.finish()
 
 
-def _load(m, x, y, code):
+def _load(m, x, y, code, moving=False):
     """A wooden skid, fork slots and one of five different load profiles."""
     if code == '-':
         return
-    m.box(paper, x, y + .018, 0, 1.406, .036, 1.338)
-    for dx in (-.6, 0, .6):
-        m.box(paper, x + dx, y + .082, 0, .162, .092, 1.337)
+    if not moving:
+        m.box(paper, x, y + .018, 0, 1.406, .036, 1.338)
+    # Runners are parallel to X, leaving two unobstructed side-entry tunnels.
+    for dz in (-.58, 0, .58):
+        # Three open skids leave room for the fixed guide rails on the lift
+        # when the pallet is fully retracted. Static stock uses a flat base.
+        if moving:
+            m.box(paper, x, y + .018, dz, 1.406, .036, .178)
+        m.box(paper, x, y + .082, dz, 1.401, .092, .162)
     m.box(paper, x, y + .149, 0, 1.403, .042, 1.339)
     b = y + .17
     if code == 'B':
@@ -113,27 +123,31 @@ def _load(m, x, y, code):
 
 def _runway(name, x):
     rail = Part(name, 'HighBay', (x, 0, MID_Z))
+    extension = PORT_Z - (MID_Z + 3 * PITCH)
     # Rail head, web, foot and upper guide, all parallel to Z.
     for y, width, height, material in (
         (.023, .324, .044, iron), (.077, .065, .064, steel),
         (.119, .146, .036, chrome), (12.395, .147, .196, steel),
         (12.507, .261, .034, navy),
     ):
-        rail.box(material, 0, y, 0, width, height, 13.59)
+        rail.box(material, 0, y, extension / 2, width, height, 13.59 + extension)
     for z in (-5.95, -.85, 5.95):
         rail.box(navy, 0, 12.589, z, 3.15, .155, .184)
         for s in sides:
             rail.box(steel, s*1.51, 12.36, z, .168, .432, .176)
-    for i in range(23):
+    for i in range(28):
         rail.box(steel, 0, .017, -6.49 + i*.59, .621, .028, .131)
     for s in sides:
-        rail.box(amber, s*1.301, .012, 0, .079, .008, 13.52)
+        rail.box(amber, s*1.301, .012, extension / 2, .079, .008, 13.52 + extension)
+        rail.strut(navy, (s*1.49, 12.59, 5.95), (0, 12.56, 9.14), .108, .089)
+        offset = extension if s > 0 else 0
         # Oleo buffers leave clearance for the bogies at both end stops.
-        rail.box(amber, 0, .243, s*6.63, .376, .467, .17)
-        rail.cyl(iron, 0, .31, s*6.464, .11, .231, 'z', 10)
+        rail.box(amber, 0, .243, s*6.63 + offset, .376, .467, .17)
+        rail.cyl(iron, 0, .31, s*6.464 + offset, .11, .231, 'z', 10)
         for j in range(5):
             dx = .394 + j*.174
-            rail.strut(amber, (s*dx, .018, 6.436), (s*(dx+.184), .018, 6.773), .013, .089)
+            rail.strut(amber, (s*dx, .018, 6.436+extension),
+                       (s*(dx+.184), .018, 6.773+extension), .013, .089)
     rail.finish()
 
 
@@ -184,21 +198,74 @@ def _mast(name, pos):
 
 def _carriage(index, height):
     lift = Part('Carriage' + str(index), 'Stacker' + str(index), (0, height, 0))
+    stage = Part('ReserveStage' + str(index), lift.name)
+    fork = Part('ReserveFork' + str(index), lift.name)
     lift.box(amber, .087, -.105, 0, 1.544, .146, 1.484)
     for s in sides:
-        lift.box(iron, .125, -.056, s*.398, 1.632, .084, .212)
-        lift.box(chrome, .22, -.017, s*.398, 1.555, .034, .166)
+        # The extended blades sit between the skid's lower (.036) and upper
+        # (.128) boards. Minimum height above the rack beam is .065-.025 m.
+        z = s * .317
+        lift.box(iron, .14, .013, z, 1.594, .104, .219)
+        stage.box(steel, .197, .0775, z, 1.469, .025, .19)
+        fork.box(chrome, .197, .109, z, 1.303, .038, .164)
+        fork.box(orange, .832, .109, z, .036, .036, .169)
         lift.box(orange, -.637, .275, s*.536, .122, .923, .265)
         for u in (-.035, .615):
             lift.cyl(iron, -.683, u, s*.536, .089, .34, 'z', 10)
         lift.strut(amber, (-.586, .615, s*.71), (.177, -.091, s*.71), .064)
         lift.box(ice, .749, -.096, s*.748, .151, .039, .018)
-    _load(lift, .197, 0, 'F' if index == 1 else 'K')
     lift.finish()
+    stage.finish()
+    fork.finish()
+
+
+def _outfeed(index, x):
+    """Roller conveyor outside the rack end frames, running along positive X."""
+    name = 'ReserveLine' + str(index)
+    pos = (x + 2.25, 0, PORT_Z)
+    if index == 1:
+        rail = Part(name, 'HighBay', pos)
+        for s in sides:
+            rail.box(navy, 1.3, .681, s*.759, 4.16, .221, .086)
+            rail.box(amber, 1.3, .787, s*.759, 4.16, .054, .095)
+            for dx in (-.567, 1.3, 3.167):
+                rail.box(blue, dx, .325, s*.694, .113, .65, .112)
+                rail.box(iron, dx, .038, s*.694, .242, .076, .242)
+                rail.strut(steel, (dx, .271, s*.694),
+                           (dx + (.325 if dx < 1.3 else -.325), .615, s*.694), .056)
+            for dx in (1.24, 1.57, 1.90):
+                rail.strut(white, (dx, .614, s*.807), (dx+.108, .676, s*.807), .018)
+                rail.strut(white, (dx, .738, s*.807), (dx+.108, .676, s*.807), .018)
+        for dx in (-.567, 1.3, 3.167):
+            rail.box(steel, dx, .304, 0, .092, .105, 1.388)
+        # The end stop and its photoeye lie beyond the pallet's final edge.
+        rail.box(amber, 3.351, .802, 0, .066, .364, 1.579)
+        rail.box(rubber, 3.316, .916, 0, .026, .095, 1.343)
+        rail.box(iron, 3.21, .879, .759, .087, .144, .115)
+        rail.box(green, 3.21, .879, .819, .056, .034, .014)
+        rail.box(iron, 2.616, .475, .583, .452, .267, .364, .022)
+        rail.cyl(steel, 2.346, .476, .578, .114, .153, 'x')
+        rail.finish()
+    else:
+        instance('ReserveLine1', name, pos, 'HighBay')
+    lettering('OUT-0' + str(index), name, (.293, .677, .823), .591, .116, paint)
+    for j in range(21):
+        drum = 'ReserveDrum%d_%d' % (index, j)
+        centre = (-.66 + j*.196, TABLE_Y-.074, 0)
+        if index == 1 and j == 0:
+            wheel = Part(drum, name, centre)
+            wheel.cyl(chrome, 0, 0, 0, .074, 1.443, 'z', 24)
+            for s in sides:
+                wheel.cyl(iron, 0, 0, s*.767, .034, .118, 'z', 12)
+                wheel.box(white, 0, .015, s*.827, .012, .029, .005)
+                wheel.cyl(iron, 0, 0, s*.558, .0745, .044, 'z', 24)
+            wheel.finish()
+        else:
+            instance('ReserveDrum1_0', drum, centre, name)
 
 
 def high_bay():
-    """Static inventory is visual context only; moving joints match the web rig."""
+    """Extract the two moving pallets from their original grouped meshes."""
     make_node('HighBay', None, (0, 0, 0))
     enamel = mat('High bay orange', 'f36c16', .33, .23)
     templates = {}
@@ -214,14 +281,28 @@ def high_bay():
         for col, pattern in enumerate(PATTERNS[row]):
             pos = (x, 0, MID_Z + (col-3)*PITCH)
             name = 'HighStock%d_%d' % (row+1, col+1)
-            if pattern in templates:
-                instance(templates[pattern], name, pos, 'HighBay')
+            codes = STACKS[pattern]
+            for n, (bank, address, level) in enumerate(RETRIEVALS, 1):
+                if (bank, address) != (row+1, col+1):
+                    continue
+                code = codes[level-1]
+                assert code in ('K', 'F'), 'Missing reserve pallet at ' + name
+                load = Part('ReserveLoad' + str(n), location=(x, TIERS[level-1], pos[2]))
+                _load(load, 0, 0, code, moving=True)
+                load.finish()
+                lettering('RS-0' + str(n), load.name, (.27, .51, .632 if code == 'K' else .607),
+                          .374, .093, paint, navy)
+                codes = codes[:level-1] + '-' + codes[level:]
+            # Key by actual contents. Reusing the uncut template here would
+            # leave a second, immobile copy in the slot after the pick.
+            if codes in templates:
+                instance(templates[codes], name, pos, 'HighBay')
             else:
                 batch = Part(name, 'HighBay', pos)
-                for y, code in zip(TIERS, STACKS[pattern]):
+                for y, code in zip(TIERS, codes):
                     _load(batch, 0, y, code)
                 batch.finish()
-                templates[pattern] = name
+                templates[codes] = name
     for i, (x, z, height) in enumerate(STACKERS, 1):
         if i == 1:
             _runway('StackerTrack1', x)
@@ -230,3 +311,4 @@ def high_bay():
             instance('StackerTrack1', 'StackerTrack2', (x, 0, MID_Z), 'HighBay')
             instance('Stacker1', 'Stacker2', (x, 0, z))
         _carriage(i, height)
+        _outfeed(i, x)

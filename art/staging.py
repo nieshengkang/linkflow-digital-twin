@@ -1,5 +1,6 @@
-"""Outbound marshalling lanes, unit loads and a parked electric counterbalance truck."""
+"""Outbound marshalling lanes, shuttle PT-01 and rear-steered lift truck FL-01."""
 from facility import *
+from packing import _tube
 
 
 def _markings():
@@ -18,16 +19,23 @@ def _markings():
         nodes['ID '+label].rotation_euler.x = -pi/2
     # A separate vehicle parking apron. Its open corner marks do not extend
     # into the pedestrian aisle or designate an additional staging location.
-    for a in sides:
-        for b in sides:
-            x, z = 7.86+2.288*a, 12.35+1.436*b
-            marks.box(stripe, x-.303*a, .009, z, .68, .008, .074)
-            marks.box(stripe, x, .009, z-.284*b, .074, .008, .511)
+    for centre, half in ((7.64,.812), (10.81,2.218)):
+        for a in sides:
+            for b in sides:
+                x, z = centre+half*a, 11.4+.879*b
+                marks.box(stripe, x-.194*a, .009, z, .46, .008, .064)
+                marks.box(stripe, x, .009, z-.213*b, .064, .008, .361)
+    for s in sides:
+        marks.box(track, 6.55, .008, 11.4+s*.429, 3.511, .009, .137)
+    for i in range(6):
+        marks.box(slate, 5.46+.436*i, .008, 11.4, .156, .008, .097)
+    for i in range(5):
+        marks.strut(amber, (14.81+i*.16,.01,10.31), (15.12+i*.16,.01,10.86), .012,.064)
     marks.finish()
 
     # Keep the floor numbers in the clear between the posts and the loads.
     guard = Part('StagingBarrier', 'Staging')
-    for a, b, intervals in [(-1.55, 4.96, 3), (5.57, 10.15, 2)]:
+    for a, b, intervals in [(-1.55, 4.96, 3), (5.57, 15.85, 5)]:
         for n in range(intervals+1):
             x = a+(b-a)*n/intervals
             guard.box(carbon, x, .041, 14.61, .229, .082, .23)
@@ -43,7 +51,7 @@ def _markings():
 
 def _loads():
     # Every load is a separate editable root. One deck and three modular
-    # course meshes are shared across the five pallets.
+    # course meshes are shared across the five fixed pallets and PL-03.
     templates = {}
 
     def deck(p):
@@ -104,10 +112,13 @@ def _loads():
         ('B', -.451, 12.81, film, 3, .26),
         ('C', 1.724, 11.17, totes, 2, .305),
         ('D', 3.884, 11.19, film, 5, .26),
-        ('E', 3.846, 12.81, cartons, 2, .345),
+        ('E', 1.702, 12.81, cartons, 2, .345),
+        # One independent root stays with the packet throughout the transfer.
+        # The empty front cell in S-03 is its destination, not a second copy.
+        ('F', 5.46, 11.4, cartons, 3, .345),
     ]:
         parent = 'BufferLoad'+name
-        make_node(parent, 'Staging', (x, 0, z))
+        make_node(parent, 'Staging', (x, .38 if name == 'F' else 0, z))
         for i in range(count+1):
             build = deck if i == 0 else kind
             level = (0, .152+(i-1)*pitch if i else 0, 0)
@@ -133,6 +144,35 @@ def _loads():
             for k in range(8):
                 straps.box(carbon, .063+k*.017, h-.139, depth/2+.006, .005+k%3*.002, .052, .003)
             straps.finish()
+    lettering('PL-03', 'BufferLoadF', (0, .607, .497), .339, .089, paint, navy)
+
+
+def _shuttle():
+    make_node('TransferCart', 'Staging', (5.46,0,11.4))
+    m = Part('TransferChassis','TransferCart')
+    m.box(iron, 0,.172,0,1.27,.183,.74,.045)
+    m.box(blue, 0,.271,0,1.351,.126,1.094,.044)
+    m.box(steel, 0,.344,0,1.296,.036,1.065,.012)
+    for r in [-.52,0,.52]:
+        m.box(rubber,r,.371,0,.17,.018,1.017)
+    for s in sides:
+        m.box(seal, 0,.21,s*.525,1.265,.034,.053)
+        m.box(amber,s*.64,.188,0,.095,.122,.867,.022)
+        m.box(iron,s*.682,.219,0,.026,.129,.259)
+        m.box(glass,s*.699,.241,0,.015,.069,.171)
+        m.box(green,s*.551,.281,.551,.149,.038,.015)
+        m.box(white,s*.381,.281,.551,.114,.022,.011)
+    m.finish()
+    lettering('PT-01','TransferCart',(0,.272,.551),.307,.077,paint)
+    axle = Part('CartAxleL', 'TransferCart', (-.407,.1275,0))
+    axle.cyl(steel,0,0,0,.041,.91,'z',10)
+    for s in sides:
+        axle.cyl(rubber,0,0,s*.429,.115,.092,'z',20)
+        axle.cyl(chrome,0,0,s*.481,.077,.023,'z',14)
+        axle.cyl(iron,0,0,s*.498,.035,.018,'z',8)
+        axle.box(orange,0,.047,s*.495,.023,.038,.009)
+    axle.finish()
+    instance('CartAxleL','CartAxleR',(.407,.1275,0),'TransferCart')
 
 
 def _wheels():
@@ -141,9 +181,15 @@ def _wheels():
         for side in (1, -1):
             # The tread crowns project 10 mm past the 345 mm carcass.
             pos = (x, radius*(.355/.345), .48*side)
+            suffix = 'R' if side > 0 else 'L'
+            parent = 'Forklift'
+            if axle == 'Steer':
+                parent = make_node('SteerKnuckle'+suffix, parent, pos).name
+                pos = (0,0,0)
+            roller = make_node(axle+'Roll'+suffix, parent, pos)
             key = axle+'Tyre'
             if axle == 'Drive' and side > 0:
-                tyre = Part(key+'R', 'Forklift', pos)
+                tyre = Part(key+'R', roller.name)
                 tyre.lathe(rubber, 0, 0, 0, [(-.106,.305), (-.086,.345), (.086,.345),
                                              (.111,.318), (.115,.267), (.114,.21)], 'z', 28)
                 tyre.lathe(iron, 0, 0, 0, [(.102,.221), (.119,.209), (.122,.183),
@@ -160,14 +206,13 @@ def _wheels():
                                (.342*cos(a+.072), .342*sin(a+.072), .087), .012, .026)
                 tyre.finish()
             else:
-                obj = instance('DriveTyreR', key+('L' if side < 0 else 'R'), pos, 'Forklift')
+                obj = instance('DriveTyreR', key+suffix, (0,0,0), roller.name)
                 obj.rotation_euler.z = pi if side < 0 else 0
                 obj.scale = (radius/.345, .94 if axle=='Steer' else 1, radius/.345)
 
 
 def _lift():
-    truck_root = make_node('Forklift', 'Staging', (8.27, 0, 12.14))
-    truck_root.rotation_euler.z = math.radians(18)
+    make_node('Forklift', 'Staging', (11.42, 0, 11.40))
     body = Part('Counterweight', 'Forklift')
     body.box(carbon, .091, .319, 0, 2.257, .309, .818, .063)
     body.box(iron, -.159, .504, 0, 1.815, .192, 1.021, .041)
@@ -231,7 +276,7 @@ def _lift():
     cab.box(iron, -.784, .88, 0, .274, .301, .86, .036)
     cab.strut(carbon, (-.761,.855,0), (-.453,1.351,0), .114, .115)
     cab.strut(steel, (-.516,1.246,0), (-.41,1.42,0), .043)
-    # A tilted steering ring and three spokes, facing the empty driver's seat.
+    # A tilted steering ring and three spokes.
     rim = [(-.41+.153*cos(a), 1.42-.094*cos(a), .18*sin(a))
            for a in [k*pi/9 for k in range(18)]]
     for i, point in enumerate(rim):
@@ -246,32 +291,94 @@ def _lift():
     cab.finish()
 
     mast = Part('LiftMast', 'Forklift')
+    inner = Part('MastRunner', 'Forklift')
+    forks = Part('ForkCarriage', 'Forklift')
     for s in sides:
         z = .395*s
         mast.box(seal, -1.123, 1.204, z, .143, 2.19, .136)
         mast.box(iron, -1.173, 1.243, z+s*.079, .138, 2.101, .038)
-        mast.box(steel, -1.214, 1.205, z, .049, 2.13, .067)
+        inner.box(steel, -1.214, 1.169, z, .049, 2.058, .067)
         mast.cyl(carbon, -1.114, .748, s*.255, .065, 1.221)
-        mast.cyl(chrome, -1.114, 1.729, s*.255, .035, .812)
-        mast.cyl(steel, -1.177, 2.141, s*.253, .092, .049, 'z')
-        mast.box(iron, -1.264, 1.295, s*.252, .028, 1.713, .039)
+        inner.cyl(chrome, -1.114, 1.547, s*.255, .035, 1.091)
+        inner.cyl(steel, -1.177, 2.09, s*.253, .092, .049, 'z')
+        inner.box(iron, -1.244, 1.389, s*.252, .028, 1.524, .039)
         mast.strut(steel, (-1.076,.896,z), (-.899,.577,z), .052)
-        mast.box(carbon, -1.281, .766, s*.552, .064, 1.143, .053)
-        z = s*.295
-        mast.box(iron, -1.354, .386, z, .081, .676, .126)
-        mast.box(iron, -1.864, .064, z, 1.092, .058, .129)
-        mast.strut(iron, (-2.403,.063,z), (-2.584,.043,z), .033, .121)
+        forks.box(carbon, -1.281, .766, s*.552, .064, 1.143, .053)
+        # Tines are centred between the rows of pallet blocks. Upper contact
+        # with the timber deck is 128 mm from its foot, not the top surface.
+        z = s*.238
+        forks.box(iron, -1.354, .386, z, .081, .676, .126)
+        forks.box(iron, -1.864, .064, z, 1.092, .058, .129)
+        forks.strut(iron, (-2.403,.063,z), (-2.584,.043,z), .033, .121)
     for y in [.209, 2.271]:
         mast.box(carbon, -1.127, y, 0, .158, .113, .919)
     for y in [.306,.681,1.319]:
-        mast.box(carbon, -1.277, y, 0, .087, .068, 1.148)
+        forks.box(carbon, -1.277, y, 0, .087, .068, 1.148)
     for i in range(-3,4):
-        mast.box(iron, -1.277, .989, .134*i, .031, .614, .029)
+        forks.box(iron, -1.277, .989, .134*i, .031, .614, .029)
+    inner.box(iron, -1.197, 2.144, 0, .107, .069, .778)
     mast.finish()
+    inner.finish()
+    forks.finish()
+
+
+def _driver():
+    # Match the packers' uniform. The arms rest on the tilted wheel, both
+    # boots reach the pedals and the harness runs over the high-vis vest.
+    cloth, vest = 'Workwear twill', 'Lime high visibility'
+    skin, band = 'Warm skin', 'Reflective webbing'
+    worker = Part('LiftOperator', 'Forklift')
+    for s in sides:
+        z = s*.123
+        worker.box(iron,-.553,.611,z,.201,.048,.137,.018)
+        worker.box(seal,-.529,.668,z,.276,.089,.125,.032)
+        _tube(worker,cloth,[
+            (-.469,.683,z,.067),(-.452,.759,z,.071),(-.371,1.035,z,.078),
+            (-.324,1.136,z,.081),(-.281,1.191,z,.094),(-.192,1.222,z,.099),
+            (.019,1.265,z,.104),(.207,1.281,s*.098,.095)])
+        _tube(worker,cloth,[
+            (.161,1.641,.135*s,.061),(.101,1.606,.218*s,.074),
+            (-.045,1.486,.241*s,.063),(-.116,1.451,.236*s,.056),
+            (-.183,1.437,.227*s,.053),(-.326,1.414,.193*s,.041)])
+        _tube(worker,rubber,[(-.305,1.418,.201*s,.044),(-.402,1.424,.178*s,.046),
+                             (-.448,1.435,.159*s,.034)],8)
+        worker.strut(rubber,(-.37,1.439,.183*s),(-.389,1.456,.131*s),.034)
+    worker.shell(cloth,[(1.204,.278,.364,.086,.161),(1.304,.302,.397,.112,.182),
+                        (1.407,.218,.357,.097,.196)],3)
+    worker.shell(vest,[(1.321,.287,.411,.105,.193),(1.426,.256,.359,.108,.203),
+                       (1.571,.241,.405,.11,.17),(1.648,.208,.393,.097,.152),
+                       (1.714,.166,.229,.079,.171)],3)
+    worker.shell(band,[(1.395,.279,.388,.108,.201),(1.435,.271,.377,.108,.201)],3)
+    for s in sides:
+        worker.strut(band,(.092,1.674,.132*s),(.269,1.645,.126*s),.019,.047)
+        worker.strut(band,(.091,1.68,.132*s),(.046,1.527,.119*s),.018,.042)
+    worker.strut(carbon,(.256,1.679,-.234),(.031,1.346,.186),.053,.022)
+    worker.strut(carbon,(.031,1.346,.186),(.115,1.176,.306),.045,.022)
+    worker.cyl(cloth,.173,1.704,0,.081,.068)
+    worker.cyl(skin,.207,1.757,0,.064,.105)
+    worker.finish()
+
+    head = Part('DriverHead','Forklift',(.22,1.79,0))
+    head.shell(skin,[(-.042,.104,.102,.044,-.099),(.002,.183,.135,.065,-.071),
+                     (.066,.209,.168,.077,-.053),(.128,.172,.17,.071,-.041)],3)
+    head.shell(rubber,[(-.017,.105,.114,.043,.014),(.065,.124,.173,.06,.002),
+                       (.125,.133,.172,.064,-.006)],3)
+    for s in sides:
+        head.box(skin,-.037,.024,s*.086,.041,.057,.029,.012)
+        head.box(glass,-.154,.051,s*.039,.023,.04,.076,.009)
+        head.strut(carbon,(-.154,.055,.074*s),(-.033,.056,.094*s),.011)
+    head.box(skin,-.157,.016,0,.04,.039,.031,.01)
+    head.shell(amber,[(.078,.282,.217,.097,-.082),(.092,.281,.223,.1,-.08),
+                      (.101,.224,.211,.094,-.051),(.154,.207,.192,.09,-.049),
+                      (.195,.145,.134,.061,-.048),(.201,.091,.085,.039,-.048)],4)
+    head.box(orange,-.051,.197,0,.141,.022,.051,.009)
+    head.finish()
 
 
 def staging_area():
     make_node('Staging', None, (0,0,0))
     _markings()
     _loads()
+    _shuttle()
     _lift()
+    _driver()

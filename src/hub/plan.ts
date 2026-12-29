@@ -1,11 +1,16 @@
+import { packingPoses, packAt } from './packing.ts';
+import { reservePoses } from './reserve.ts';
+import { forkliftPoses } from './forklift.ts';
+export { stackerAt } from './reserve.ts';
+import { move, mix, spurs, spurSeconds, loopLength, beltSpeed, intakeCount } from './timing.ts';
+export { clamp, spurs, spurSeconds, beltSpeed, intakeCount, duration } from './timing.ts';
 import { BOX_CATALOG, RACK_ZONES, TRUCK_UNITS } from '../data/mockData.ts';
 import type { CargoBox } from '../types';
 
 // Metric floor plan shared by Blender, the WebGL viewer and the order ledger.
 // Y is up. The three trucks park facing east, A/B/C rows run across the bed.
 export type Point = [number, number, number];
-export type Pose = { p: Point; scale?: Point; yaw?: number; roll?: number };
-export const duration = 88;
+export type Pose = { p: Point; scale?: Point; yaw?: number; roll?: number; pitch?: number };
 export const initialTime = 9;
 export const rackZ = -8.5;
 export const pickupZ = -6.35;
@@ -16,14 +21,6 @@ export const docks = [-4.15, 1.45, 7.05];
 export const departures = [70, 75, 80];
 export const exitTime = (lane: number) => departures[lane] + 6;
 export const truckLane = (id: string) => TRUCK_UNITS.findIndex(t => t.id === id);
-export const clamp = (x: number) => Math.max(0, Math.min(x, 1));
-const mix = (a: number, b: number, f: number) => a + (b - a) * f;
-// Short acceleration and braking ramps with a constant cruising speed.
-function move(t: number, start: number, end: number) {
-  const x = clamp((t - start) / (end - start)), k = .16;
-  return (x < k ? .5*x*x/k : x > 1-k ? 1-k-.5*(1-x)*(1-x)/k : x-k/2) / (1-k);
-}
-
 export function bayPoint(code: string): Point {
   const [zone, tier, col] = code.split('-');
   return [rackCentres['ABC'.indexOf(zone)] + (+col - 2.5)*2.16, [.16,1.88,3.6][+tier-1], rackZ];
@@ -99,20 +96,10 @@ export function cargoPoint(box: CargoBox, t: number): Point {
 
 // The intake loop holds pre-admission totes. They do not enter outbound inventory.
 export const readers = [[-12.04,5.07],[-7.83,8.03]];
-export const intakeCount = 12;
 export const intakeId = (i:number) => 'IN-'+String(i+1).padStart(2,'0');
 export const intakeIndex = (id:string) => Number(id.slice(3))-1;
-const loopLength=2*(14+Math.PI*1.48);
-export const beltSpeed=loopLength/32;
 const progress=(i:number,t:number)=>(i/intakeCount+t/32)%1;
-// The two checked parcels transfer laterally on pop-up belts. A second carton
-// ahead of each one is already on the spur when the demonstration starts.
-export const spurs = [{x:-15.5,index:5}, {x:-6,index:1}].map(({x,index},i)=>({
-  x, index, name:'P-0'+(i+1),
-  turn:(loopLength/2-3.5-x)/beltSpeed-index*32/intakeCount,
-}));
 const assignedSpur = (i:number) => spurs.find(line=>line.index===i);
-export const spurSeconds=2.8;
 export function intakeScan(i:number,t:number) {
   const spur=assignedSpur(i);
   if(spur && t>=spur.turn) return {active:-1, next:null, seconds:null, spur};
@@ -128,6 +115,10 @@ export function intakeScan(i:number,t:number) {
 }
 export function tote(i: number, t: number): Pose {
   const spur=assignedSpur(i);
+  if(spur && t>=spur.turn+spurSeconds) {
+    const {p,yaw}=packAt(spurs.indexOf(spur),t);
+    return {p,yaw};
+  }
   if(spur && t>=spur.turn) {
     const z=mix(8.03,10.52,move(t,spur.turn,spur.turn+spurSeconds));
     return {p:[spur.x,1.05,z],yaw:Math.PI};
@@ -141,24 +132,8 @@ export function tote(i: number, t: number): Pose {
     yaw: (back ? Math.PI : 0)-phi };
 }
 
-// Two independent rail cranes. Each stop is [seconds, depth index, tier],
-// both indices zero based. Dwell at the stops before accelerating again.
-const stackerStops = [
-  [[0,1,4],[8,6,1],[17,0,5],[24,4,6],[35,0,0],[44,1,4]],
-  [[0,5,2],[10,0,6],[19,4,1],[26,6,4],[34,0,2],[44,5,2]],
-];
-export function stackerAt(index:number,t:number) {
-  const stops=stackerStops[index], at=t%44;
-  const end=stops.findIndex(stop=>stop[0]>at);
-  const [start,col,tier]=stops[end-1], [finish,dest,level]=stops[end];
-  const depth=mix(col,dest,move(at,start,finish-1.35));
-  const lift=mix(tier,level,move(at,start+.6,finish-.9));
-  return {x:index===0?-12.75:.75, z:-14.8-depth*1.7, y:.62+lift*1.63,
-    stopped:at>=finish-.9, targetLevel:level+1};
-}
-
 export function posesAt(t: number) {
-  const poses: Record<string, Pose> = {};
+  const poses: Record<string, Pose> = { ...reservePoses(t), ...packingPoses(t), ...forkliftPoses(t) };
   for (let i=0;i<3;i++) {
     const n=i+1, offset=travel(i,t);
     poses['Truck'+n]={p:[parkX+offset,0,docks[i]]};
@@ -167,13 +142,9 @@ export function posesAt(t: number) {
     poses['Canvas'+n]={p:[6.48,3.62,0],scale:[Math.max(.018,roof),1,1]};
     // The third lane inspects a preloaded vehicle, with no moving crane.
     if(i===2) continue;
-    const machine=stackerAt(i,t);
-    poses['Stacker'+n]={p:[machine.x,0,machine.z]};
-    poses['Carriage'+n]={p:[0,machine.y,0]};
     const elapsed=t-spurs[i].turn;
     const raised=move(elapsed,-.26,0)-move(elapsed,1.51,1.77);
     poses['Transfer'+n]={p:[0,.985+.065*raised,8.03]};
-    poses['PackLoad'+n]={p:[spurs[i].x,1.05,mix(10.5,11.9,move(t,3+4*i,6+4*i))]};
     const job=jobs.find(j => j.lane===i && t>=j.dock && t<j.dock+14);
     const [x,y,z]=job ? hoist(job,t) : [transferX,4.02,docks[i]];
     poses['Crane'+n]={p:[x,0,docks[i]]};

@@ -2,6 +2,7 @@ import { AGV_UNITS, BOX_CATALOG, INITIAL_HOURLY_SERIES, RACK_ZONES, TRUCK_UNITS,
 import type { ActivityEvent, CargoBox, FlowStep, TruckUnit } from '../types';
 import { carrier, departures, duration, exitTime, jobFor, jobs, truckLane, type Job } from './plan.ts';
 import { timeText } from '../replay/motion.ts';
+import { workAt } from './work.ts';
 
 // Simulation time advances faster between dock departures. The day is supplied
 // once by the UI, so a backward seek cannot change the date or duplicate a load.
@@ -99,6 +100,7 @@ const milestones = [
 ].sort((a,b)=>b.at-a.at);
 
 export function snapshotAt(t:number,day:number) {
+  const work=workAt(t);
   const trucks=TRUCK_UNITS.map((truck,i)=>vehicle(truck,i,t));
   const units=jobs.map(job=>robot(job,t));
   const boxes=BOX_CATALOG.map(box=>shipment(box,t));
@@ -119,6 +121,12 @@ export function snapshotAt(t:number,day:number) {
     id:'wave-'+e.id+e.at, kind:e.kind as ActivityEvent['kind'], time:timeText(clockAt(e.at)), at:day+clockAt(e.at)*1000,
     title:e.title,detail:e.detail,targetId:e.id, targetView:e.id.startsWith('trk')?'truck':'box',
   }));
+  for(const task of work) for(const event of task.events) {
+    const {id,at,done,phase,from,to}=event;
+    events.push({id:'handoff-'+id+'-'+at,kind:'robot',time:timeText(clockAt(at)),at:day+clockAt(at)*1000,
+      title:id+' · '+(done?'作业完成':phase),detail:from===to?to+' · '+phase:from+' → '+to,handoff:{id,at}});
+  }
+  events.sort((a,b)=>b.at!-a.at!);
   // The seed covers the eight hours ending at the start of this wave. Count
   // earlier activity once, and only add manifested quantities at the gate.
   const startHour=Math.floor(clockAt(0)/3600)+1-INITIAL_HOURLY_SERIES.length;
@@ -141,6 +149,6 @@ export function snapshotAt(t:number,day:number) {
     totalBays:36, activeTrucks:trucks.filter((_,i)=>t<exitTime(i)).length,
     onlineDevices:54,totalDevices:55,onlineRate:5400/55,
   };
-  return {trucks,racks,boxes,units,dashboard};
+  return {trucks,racks,boxes,units,dashboard,work};
 }
 export type Snapshot=ReturnType<typeof snapshotAt>;

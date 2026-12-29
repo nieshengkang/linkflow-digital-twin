@@ -3,6 +3,8 @@ import { AGV_UNITS, BOX_CATALOG, RACK_ZONES, TRUCK_UNITS } from './data/mockData
 import { checkTask, initialOperations, issuesFor, setIssue, taskChecks, type Destination, type IssueTab } from './data/operations';
 import type { SearchState } from './data/search';
 import { useHub } from './hub/useHub';
+import { WorkTrace } from './hub/WorkTrace';
+import { isWorkId, taskOf, type WorkId } from './hub/work';
 import type { RackFilter, ViewId } from './types';
 import { archive, initialTrace, type TraceState } from './data/journey';
 import { Controls, PlaybackView, ReplayBar } from './replay/PlaybackView';
@@ -32,6 +34,7 @@ interface Screen {
   filter: RackFilter;
   boxId: string;
   trace: TraceState;
+  workId?: WorkId;
   agv?: string;
   panel?: Panel;
   focus?: boolean;
@@ -53,6 +56,7 @@ function initialScreens(): Screen[] {
   if (code === archive.code) {
     return replayStack;
   }
+  if(isWorkId(code)) return [home,{...home,view:'trace',workId:code}];
   const box = BOX_CATALOG.find(item => item.code === code);
   return box ? [home, { ...home, view: 'trace', boxId: box.id }] : [home];
 }
@@ -71,7 +75,7 @@ export default function App() {
   const [operations, setOperations] = useState(() => initialOperations(metrics.nowMs));
   const savedOperations = useRef(operations);
   // The URL represents the visible shipment, including after closing a deep-linked replay.
-  const traceCode = player.active ? archive.code : screen.view === 'trace' ? screen.boxId.toUpperCase() : null;
+  const traceCode = player.active ? archive.code : screen.view === 'trace' ? screen.workId ?? screen.boxId.toUpperCase() : null;
   useEffect(() => {
     const url = new URL(window.location.href);
     if (url.searchParams.get('trace') === traceCode) return;
@@ -125,12 +129,17 @@ export default function App() {
     if (view === 'truck') Object.assign(next, { truckId: id ?? screen.truckId, slot: position, exterior: false });
     if (view === 'rack') Object.assign(next, { rackId: id ?? screen.rackId, bay: position, filter: 'all' });
     if (view === 'box' || view === 'trace') {
-      next.boxId = id ?? screen.boxId;
+      next.workId = view==='trace' && isWorkId(id) ? id : undefined;
+      next.boxId = next.workId ? screen.boxId : id ?? screen.boxId;
       if (view === 'trace' || next.boxId !== screen.boxId) next.trace = initialTrace;
     }
     setScreens(stack => [...stack.slice(-15), next]);
   };
   const go = ({ view, id, position }: Destination) => open(view, id, position);
+  function locateWork(id:WorkId,at?:number) {
+    hub.followWork(id,at);
+    setScreens(stack=>[...stack.slice(-15),{...home,focus:true,boxId:screen.boxId}]);
+  }
   const navigate = (view: ViewId) => {
     if (player.active) {
       setScreens(view === 'home' ? [replayHome] : [replayHome, { ...replayHome, view }]);
@@ -141,6 +150,8 @@ export default function App() {
       let id = screen.boxId;
       const selected = screen.view === 'home' && hub.selection;
       if (selected) {
+        const work=taskOf(selected);
+        if(work) return open('trace',work);
         if (selected.view === 'box') id = selected.id;
         if (selected.view === 'agv') id = data.units.find(u => u.id === selected.id)?.linkedBoxId ?? id;
         if (selected.view === 'rack') {
@@ -232,7 +243,7 @@ export default function App() {
             <HomeView hub={hub} player={player} paused={stopped} {...metrics} {...projection?.dashboard} projection={projection}
               events={projection?.events ?? events} pendingTasks={pending.length} pendingTruckId={pending[0]}
               focus={focus} onFocus={next => update({ focus: next })} onGo={go}
-              origin={focus && (previous.view !== 'home' || previous.agv) ? back : undefined}
+              origin={focus && (previous.view !== 'home' || previous.agv || previous.panel) ? back : undefined}
               onOpenTruck={id => open('truck', id)}
               onOpenAgv={openAgv} onNavigate={open} />
           )}
@@ -261,8 +272,13 @@ export default function App() {
           {screen.view === 'trace' && projection && (
             <PlaybackView {...back} player={player} snapshot={projection} onExit={exitReplay} onGo={go} onHome={() => navigate('home')} />
           )}
-          {screen.view === 'trace' && !projection && (
+          {screen.view === 'trace' && !projection && screen.workId && (
+            <WorkTrace {...back} hub={hub} active={screen.workId} select={workId=>update({workId})}
+              locate={locateWork} orders={()=>update({workId:undefined})}/>
+          )}
+          {screen.view === 'trace' && !projection && !screen.workId && (
             <TraceView {...back} snapshot={hub.snapshot} onLocate={locateLive!} dateStr={dashboard.dateStr} state={screen.trace} boxId={screen.boxId} onGo={go} events={visibleActions}
+              onWork={()=>update({workId:taskOf(hub.selection) ?? 'PL-03'})}
               onUpdate={(trace, boxId) => update({ trace, boxId: boxId ?? screen.boxId })}
               onStart={startReplay} />
           )}
@@ -274,7 +290,8 @@ export default function App() {
         )}
         {panel?.kind === 'search' && (
           <GlobalSearch projection={data} state={panel.search} onChange={search => update({ panel: { kind: 'search', search } })}
-            onGo={target => !projection && screen.view === 'trace' && target.view === 'box' ? openTrace(target.id) : go(target)}
+            onGo={target => target.view==='work' ? locateWork(target.id)
+              : !projection && screen.view === 'trace' && target.view === 'box' ? openTrace(target.id) : go(target)}
             onClose={closePanel} />
         )}
         {panel?.kind === 'issues' && (

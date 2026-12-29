@@ -16,6 +16,7 @@ import './trace.css';
 interface Props {
   snapshot: Snapshot;
   onLocate: () => void;
+  onWork: () => void;
   dateStr: string;
   boxId: string;
   state: TraceState;
@@ -155,7 +156,7 @@ function LinkedObjects({ box, onGo, snapshot }: { snapshot: Snapshot; box: Cargo
   );
 }
 
-export function TraceView({ snapshot, onLocate, dateStr, boxId, state, onStart, events, onUpdate, onGo, backTitle, onBack }: Props) {
+export function TraceView({ snapshot, onLocate, onWork, dateStr, boxId, state, onStart, events, onUpdate, onGo, backTitle, onBack }: Props) {
   const { items, open } = useContext(IssueContext);
   const box = snapshot.boxes.find(item => item.id === boxId) ?? snapshot.boxes[0];
   const steps = box.flow;
@@ -178,6 +179,7 @@ export function TraceView({ snapshot, onLocate, dateStr, boxId, state, onStart, 
           <span className="trace-date">{dateStr} · 演示数据</span>
         </div>
         <div className="journey-actions">
+          <button type="button" className="btn-ghost" onClick={onWork}><Boxes size={14}/>场内交接 {snapshot.work.filter(w=>w.done).length}/{snapshot.work.length}</button>
           <button type="button" className="btn-primary" onClick={onLocate}><MapPin size={14}/>三维追踪 {box.code}</button>
           <button type="button" className="btn-ghost trace-play" onClick={onStart}>
           <Play size={14} fill="currentColor" />回放已发运样例
