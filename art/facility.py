@@ -12,21 +12,19 @@ slate = mat('Steel blue', '547199', .41, .51)
 
 def building_shell(docks):
     m = Part('Floor')
-    m.box(floor, 3, -.105, 0, 129, .206, 115)
+    m.box(floor, 65, -.105, 0, 270, .206, 180)
     for z in range(-30, 29, 3):
-        m.box(mortar, 3, .0, z, 89, .002, .014)
-    for x in range(-32, 48, 3):
+        m.box(mortar, -15, .0, z, 52, .002, .014)
+    for x in range(-32, 11, 3):
         m.box(mortar, x, .0, 0, .014, .002, 51)
     for i, z in enumerate(docks):
-        m.box(basalt, 32.6, .006, z, 43.36, .01, 5.36)
+        m.box(basalt, 16.96, .006, z, 12.08, .01, 5.36)
         for side in sides:
-            m.box(amber, 32.6, .012, z+side*2.5, 43.2, .006, .054)
-            for j in range(20):
+            m.box(amber, 17, .012, z+side*2.5, 12, .006, .054)
+            for j in range(6):
                 m.box(stripe, 12+j*2.09, .013, z+side*2.08, .86, .008, .075)
             for j in range(6):
                 m.box(amber, 10.996, .017, z+side*(.36+j*.327), .21, .009, .211)
-            for x in (25,32,39):
-                m.strut(stripe, (x,.019,z), (x-.64,.019,z+side*.47), .02, .148)
         if i != 2:
             m.box(track, -4.37, .004, z, 30.54, .006, 2.28)
             for side in sides:

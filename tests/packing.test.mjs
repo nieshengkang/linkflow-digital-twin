@@ -46,7 +46,7 @@ function endpoint({p,yaw,pitch},length) {
   return [p[0]-Math.sin(yaw)*d,p[1]+Math.sin(pitch)*length,p[2]-Math.cos(yaw)*d];
 }
 
-test('2200 帧包装员的肩肘腕关节连续，接件贴合箱壁，托举的工具跟手移动', () => {
+test('2650 帧包装员的肩肘腕关节连续，接件贴合箱壁，托举的工具跟手移动', () => {
   let previous = packingPoses(0);
   assert.ok(!Object.keys(previous).some(name => /^(Tote|PackLoad)/.test(name)));
   for (let frame=1;frame<=duration*25;frame++) {

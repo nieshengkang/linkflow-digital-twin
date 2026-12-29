@@ -1,0 +1,191 @@
+.truck-detail {
+  --yard-gap: clamp(9px, 1.65vh, 20px);
+  overflow-y: auto;
+}
+.truck-detail .truck-body {
+  grid-template-columns: minmax(0, 1fr) clamp(292px, 24vw, 368px);
+  min-height: 485px;
+}
+.yard-heading, .yard-controls, .yard-readings span, .yard-caption,
+.truck-detail .panel-section-title > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.yard-heading, .yard-controls { gap: 10px; white-space: nowrap; }
+.truck-detail button:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; }
+.truck-detail button:disabled { cursor: default; }
+.truck-detail .truck-stage-card { padding: var(--yard-gap) clamp(12px, 1.6vw, 28px) 10px; }
+.yard-progress { position: relative; z-index: 2; }
+.yard-readings {
+  display: grid;
+  grid-template-columns: 1fr 1.55fr 1fr 1.3fr;
+  padding-bottom: var(--yard-gap);
+  border-bottom: 1px solid var(--glass-line);
+}
+.yard-readings > div + div { border-left: 1px solid var(--glass-line); padding-left: clamp(14px, 2vw, 36px); }
+.yard-readings span, .yard-caption small, .yard-item span, .yard-specs {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.yard-readings strong {
+  display: block;
+  margin-top: 4px;
+  font-size: clamp(14px, 1.12vw, 19px);
+  line-height: 1.3;
+  color: #15305a;
+}
+.yard-readings small { font-size: 12px; font-weight: 500; }
+.yard-readings em {
+  margin-left: 7px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--blue-100);
+  color: var(--blue-700);
+  font-size: 12px;
+  font-style: normal;
+}
+.yard-caption { gap: 10px; margin: var(--yard-gap) 0 6px; font-size: 12px; color: var(--text-secondary); }
+.yard-caption strong { color: var(--blue-700); font-size: 13px; white-space: nowrap; }
+.yard-caption small { margin-left: auto; white-space: nowrap; }
+.yard-steps, .truck-detail .truck-selector-strip {
+  display: grid;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.yard-steps button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 1px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+.yard-steps button::before, .yard-steps button::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  width: 50%;
+  height: 2px;
+  background: #d1dced;
+}
+.yard-steps button::before { left: 0; }
+.yard-steps button::after { right: 0; }
+.yard-steps button:first-child::before, .yard-steps button:last-child::after { display: none; }
+.yard-steps i {
+  z-index: 1;
+  width: 12px;
+  height: 12px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: #b2c1d8;
+}
+.yard-steps b { font-weight: 600; overflow-wrap: anywhere; }
+.yard-steps time { font-size: 11px; margin-top: auto; }
+.yard-steps .done { color: #35506c; }
+.yard-steps .done::before, .yard-steps .done::after, .yard-steps .active::before,
+.yard-steps .done i { background: #20aa8e; }
+.yard-steps .active, .yard-steps button:enabled:hover { color: var(--blue-700); background: var(--blue-50); }
+.yard-steps .active i { background: var(--blue-600); box-shadow: 0 0 0 3px #2563eb30; }
+.yard-steps button:enabled:hover { box-shadow: inset 0 0 0 1px #9bbdfa; }
+
+/* Keep the selected cell's blue outline while the return cage is on the vehicle. */
+.truck-detail .cargo-cell.returning { color: #065f53; background: #c2f6e9; border-color: #35a68f; }
+.truck-detail .selected-slot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 12px;
+  padding: 8px 12px;
+  min-height: 54px;
+  white-space: normal;
+}
+.truck-detail .selected-slot > strong { color: var(--blue-700); font-size: 14px; white-space: nowrap; }
+.yard-item { display: grid; gap: 3px; flex: 1; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.truck-detail .selected-slot button { white-space: nowrap; font-size: 11.5px; height: 28px; padding-inline: 10px; }
+.truck-detail .demo-footnote { margin-top: 8px; }
+.truck-detail .truck-mini-card { min-width: 0; container-type: inline-size; }
+.yard-mini { min-width: 0; flex: 1; font-size: 11px; color: var(--text-muted); }
+.yard-mini > div { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
+.yard-mini > div:first-child { font-weight: 600; margin-bottom: 3px; color: #234269; }
+.yard-mini strong { font-size: 13px; }
+.yard-mini b, .truck-mini-card.active .yard-mini > div:first-child { color: var(--blue-700); }
+.yard-mini .online-bar-track { height: 4px; margin: 6px 0 0; }
+@container (max-width: 253px) {
+  .truck-detail .truck-mini-thumb { display: none; }
+}
+
+.truck-detail .truck-side-panel { gap: var(--yard-gap); scrollbar-width: thin; }
+.truck-detail .truck-side-panel section { flex: none; }
+.truck-detail .panel-section-title { font-size: 13px; margin-bottom: 8px; }
+.truck-detail .panel-section-title svg, .yard-weight b { color: var(--blue-600); }
+.yard-weight { font-size: 11px; font-weight: 500; color: var(--text-secondary); }
+.yard-weight b { font-size: 13px; }
+.yard-specs { display: flex; justify-content: space-between; margin-top: 10px; }
+.yard-specs b { display: block; font-size: 14px; color: #19375e; margin-top: 3px; }
+.yard-transfer { display: flex; align-items: stretch; gap: 5px; }
+.yard-transfer + .yard-transfer { margin-top: 5px; }
+.yard-transfer button { padding: 7px 9px; border-radius: 8px; font-size: 12px; background: #f1f5fa; }
+.yard-transfer button:first-child {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px;
+  text-align: left;
+}
+.yard-transfer button[aria-pressed=true] { background: #e9f2ff; box-shadow: inset 3px 0 var(--blue-600); }
+.yard-transfer button strong { color: var(--blue-700); font-size: 11px; }
+.yard-transfer button span { grid-column: 1 / -1; font-size: 11px; color: #496181; }
+.yard-watch { display: flex; align-items: center; gap: 4px; color: var(--blue-700); font-weight: 600; }
+.yard-transfer button:hover, .truck-detail .task-row:enabled:hover { background: #e0edff; }
+.truck-detail .route-stepper { gap: 0; }
+.truck-detail .route-step {
+  padding: 6px 0 6px 19px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: #284468;
+}
+.truck-detail .route-step::before { top: 14px; bottom: -14px; }
+.truck-detail .route-dot { top: 10px; }
+.truck-detail .route-step.active { color: var(--blue-700); }
+.truck-detail .route-step.pending { color: var(--text-muted); font-weight: 500; }
+.truck-detail .route-step time { margin-left: auto; }
+.yard-tasks { display: grid; gap: 5px; }
+.yard-tasks svg { flex-shrink: 0; margin-top: 1px; }
+.yard-tasks b { font-weight: 600; }
+.yard-tasks small { display: block; margin-top: 2px; font-size: 11px; color: var(--text-muted); }
+.yard-tasks [aria-pressed=true] b { color: var(--text-secondary); }
+
+@media (max-width: 1260px) {
+  .truck-detail .truck-mini-card { padding-inline: 8px; }
+  .truck-detail .selected-slot, .yard-controls { gap: 7px; }
+  .truck-detail .selected-slot button, .yard-controls .switcher-pill { padding-inline: 8px; }
+  .yard-steps button, .yard-transfer button { font-size: 11.5px; }
+  .yard-transfer button { padding-inline: 7px; }
+  .yard-item span, .yard-caption small { font-size: 11px; }
+}
+@media (max-height: 820px) {
+  .truck-detail { --yard-gap: 10px; }
+  .truck-detail .panel-section-title { margin-bottom: 5px; }
+  .truck-detail .route-step { padding-block: 4px; }
+  .truck-detail .route-dot { top: 8px; }
+  .yard-tasks, .yard-transfer button:first-child { gap: 3px; }
+  .yard-transfer button, .truck-detail .task-row { padding-block: 5px; }
+  .yard-specs { margin-top: 6px; }
+}
+@media (max-height: 735px) {
+  .truck-detail { --yard-gap: 7px; }
+  .yard-caption { margin-bottom: 3px; }
+  .truck-detail .selected-slot { padding-block: 5px; min-height: 46px; }
+  .truck-detail .demo-footnote { margin-top: 5px; }
+  .truck-detail .route-step { font-size: 11.5px; }
+}

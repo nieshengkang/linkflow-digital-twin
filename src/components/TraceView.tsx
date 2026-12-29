@@ -150,7 +150,7 @@ function LinkedObjects({ box, onGo, snapshot }: { snapshot: Snapshot; box: Cargo
         <Bot size={14} />{unit.code}<ArrowUpRight size={12} />
       </button>}
       {truck && <button type="button" onClick={() => onGo({ view: 'truck', id: truck.id, position: box.truckSlotLabel })}>
-        <Truck size={14} />{truck.code} · {box.truckSlotLabel}<ArrowUpRight size={12} />
+        <Truck size={14} />{truck.code} · {box.truckSlotLabel} · {truck.statusLabel}<ArrowUpRight size={12} />
       </button>}
     </div>
   );

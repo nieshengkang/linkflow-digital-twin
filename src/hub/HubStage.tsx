@@ -4,14 +4,15 @@ import { ArrowUpRight, Bot, Boxes, Focus, Grid3X3, Layers, MapPin, Minus, Packag
 import type { Destination } from '../data/operations';
 import { cargoPhase } from '../data/journey';
 import { IssueLink } from '../components/IssueCenter';
-import { beltSpeed, departures, duration, intakeIndex, intakeScan, jobFor, jobs, truckLane } from './plan';
+import { beltSpeed, arrivals, exitTime, duration, intakeIndex, intakeScan, jobFor, jobs, truckLane } from './plan';
 import type { Hub, HubTarget, HubView } from './useHub';
 import { equipment, stationRows } from './equipment';
 import { cueTime, elapsedText as formatTime, isWorkId, taskOf, tasks, type WorkId } from './work';
 import type { mountHub } from './scene';
+import { YardPanel, YardFleet } from './YardPanel';
 import './hub.css';
 
-const modes = [['all','全仓',Warehouse],['reserve','立体库',Container],['storage','货架',Boxes],
+const modes = [['all','全仓',Warehouse],['yard','园区',Route],['reserve','立体库',Container],['storage','货架',Boxes],
   ['intake','分拣包装',ScanLine],['staging','集货',Forklift],['shipping','月台',Truck]] as const;
 const icons={box:Package,rack:Boxes,agv:Bot,truck:Truck,equipment:Factory,intake:Package,work:Package};
 const names={box:'货物',rack:'货架',agv:'机器人',truck:'车辆'};
@@ -97,6 +98,7 @@ function Comparison({hub,close}:{hub:Hub;close:()=>void}) {
 
 function Inspector({hub,onGo,onTrace,close}:Props & {close:()=>void}) {
   const target=hub.selection!;
+  if(target.view==='truck') return <YardPanel hub={hub} onGo={onGo} close={close}/>;
   if(target.view==='work') return <WorkInfo id={target.id} hub={hub} close={close} onTrace={onTrace}/>;
   if(target.view==='equipment') {
     const id=target.id;
@@ -143,27 +145,23 @@ function Inspector({hub,onGo,onTrace,close}:Props & {close:()=>void}) {
     </section>;
   }
   const {id,view,position}=target;
-  const {boxes,units,racks,trucks}=hub.snapshot;
+  const {boxes,units,racks}=hub.snapshot;
   const unit=units.find(u=>u.id===id);
   const rack=racks.find(r=>r.id===id);
   const bay=rack?.bays.find(b=>b.bayCode===position);
-  const truck=trucks.find(t=>t.id===id);
-  const slot=truck?.slots.find(s=>s.label===position);
   const box=boxes.find(b=>b.id===id);
-  const related=unit?.linkedBoxId ?? bay?.boxId ?? slot?.boxId;
+  const related=unit?.linkedBoxId ?? bay?.boxId;
   const job=jobFor(id);
   const Icon=icons[view];
-  const title=box?.code ?? unit?.code ?? truck?.code ?? bay?.bayCode ?? rack?.name;
-  const status=box ? cargoPhase(box) : unit?.statusLabel ?? truck?.statusLabel ?? rack?.statusLabel;
+  const title=box?.code ?? unit?.code ?? bay?.bayCode ?? rack?.name;
+  const status=box ? cargoPhase(box) : unit?.statusLabel ?? rack?.statusLabel;
   const rows=box ? [['当前',box.locationLabel],['重量',box.weightKg+' kg · '+box.qty+' '+box.unit],
       ['去向',box.truckId ? box.truckId.toUpperCase()+' · '+box.truckSlotLabel : '待分配车辆']]
     :unit ? [['任务',unit.currentTask],['载重',unit.loadKg+' / '+unit.maxLoadKg+' kg'],['速度',unit.speedMs.toFixed(1)+' m/s · 电量 '+unit.batteryPct+'%']]
-    :truck ? [['装载',truck.palletCount+' / '+truck.maxPallets+' 位 · '+truck.loadedKg.toLocaleString()+' kg'],
-      ['目的地',truck.destination],['装载位',slot ? slot.label+' · '+(slot.boxId?.toUpperCase()??'空位') : truck.dockLabel]]
     :[['库位',bay ? (bay.outgoing?'出库中 · ':'')+(bay.boxId?.toUpperCase() ?? (bay.status==='empty-pallet'?'空托盘':'空库位')) : rack!.subtitle],
       ['环境',rack!.temperature+' · 湿度 '+rack!.humidity],['分区',rack!.name]];
-  const stages:[string,number][]=job ? [['取货',job.pick+3],['搬运',job.dock-4],['装车',job.dock+5],['发运',departures[job.lane]+3]]
-    : box?.truckId ? [['查看装载位',20],['发运',departures[truckLane(box.truckId)]+3]] : [];
+  const stages:[string,number][]=job ? [['取货',job.pick+3],['搬运',job.dock-4],['装车',job.dock+5],['出园',exitTime(job.lane)]]
+    : box?.truckId ? [['查看装载位',arrivals[truckLane(box.truckId)]+3],['出园',exitTime(truckLane(box.truckId))]] : [];
   return <section className="hub-info" aria-label={names[view]+'三维数据'}>
     <header><Icon size={18}/><strong>{title}</strong><span>{status}</span>
       <button onClick={close} aria-label="关闭三维数据"><X size={15}/></button></header>
@@ -175,6 +173,8 @@ function Inspector({hub,onGo,onTrace,close}:Props & {close:()=>void}) {
       <div className="hub-links">
         <IssueLink objectId={id}/>
         {box && <button onClick={()=>onTrace(id)}><Route size={13}/>全链路</button>}
+        {box?.truckId && <button onClick={()=>hub.followTruck(box.truckId!)}>
+          <Truck size={13}/>{box.truckId.toUpperCase()}</button>}
         {related && <button onClick={()=>hub.pick({view:'box',id:related},true)}><Package size={13}/>{related.toUpperCase()}</button>}
       </div>
     </div>
@@ -231,6 +231,7 @@ export function HubStage({hub,onGo,onTrace}:Props) {
     intake:[{view:'equipment',id:'p-01'},{view:'equipment',id:'p-02'},
       {view:'work',id:'IN-06'},{view:'work',id:'IN-02'}],
     staging:[{view:'equipment',id:'fl-01'},{view:'equipment',id:'buffer'},{view:'equipment',id:'pt-01'}],
+    yard:snapshot.trucks.map(truck=>({view:'truck',id:truck.id})),
     shipping:snapshot.trucks.map(truck=>({view:'truck',id:truck.id})),
   };
   const tags:HubTarget[]=compare ? hub.group.map((id):HubTarget=>isWorkId(id)?{view:'work',id}:{view:'box',id}) : localTags[hub.view] ?? [
@@ -258,7 +259,7 @@ export function HubStage({hub,onGo,onTrace}:Props) {
         const cargo=snapshot.boxes.find(b=>b.id===d.id);
         const rack=snapshot.racks.find(r=>r.id===d.id);
         return <button key={d.id} data-view={d.view} data-id={d.id} data-marker={compare?i:undefined} className={'hub-pin pin-'+d.view}
-          onClick={()=>hub.pick(d)}><Icon size={13}/>{d.view==='equipment'?equipment[d.id].name:rack?'C 区货架':d.id.toUpperCase()}{cargo&&<small>{cargoPhase(cargo)}</small>}</button>;
+          onClick={()=>hub.view==='yard'&&d.view==='truck'?hub.followTruck(d.id):hub.pick(d)}><Icon size={13}/>{d.view==='equipment'?equipment[d.id].name:rack?'C 区货架':d.id.toUpperCase()}{hub.view==='yard' && d.view==='truck' && <small>{snapshot.trucks[truckLane(d.id)].statusLabel}</small>}{cargo&&<small>{cargoPhase(cargo)}</small>}</button>;
       })}
     </div>
     <div className="hub-tip" hidden ref={tip}/>
@@ -301,6 +302,7 @@ export function HubStage({hub,onGo,onTrace}:Props) {
         <button title="重置视角" aria-label="重置全仓视角" onClick={()=>change('all')}><RotateCcw size={15}/></button>
       </div>}
     </div>
+    {hub.view==='yard' && !selection && !compare && status==='ready' && <YardFleet hub={hub}/>}
     {compare && status==='ready' && <Comparison hub={hub} close={()=>change('all')}/>}
     {selection && <Inspector hub={hub} onGo={onGo} onTrace={onTrace} close={()=>change(hub.view,hub.comparing)}/>}
   </div>;

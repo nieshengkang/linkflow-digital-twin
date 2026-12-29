@@ -58,10 +58,10 @@ def verify():
         ["node", "--experimental-strip-types", "art/hub_frames.mjs"], cwd=repo))
     samples, stride, fps = plan["samples"], plan["stride"], plan["fps"]
     duration = (len(samples)-1)*stride
-    require((len(samples), stride, fps) == (2201, 1, 25), "Unexpected web sample grid")
+    require((len(samples), stride, fps) == (2651, 1, 25), "Unexpected web sample grid")
     require(scene.render.fps/scene.render.fps_base == fps, "Incorrect frame rate")
     require((scene.frame_start, scene.frame_end, scene.frame_step) == (1, duration, 1),
-            "Expected frames 1 through 2200, every frame")
+            "Expected frames 1 through 2650, every frame")
     print(f"Blender {bpy.app.version_string}: {len(scene.objects)} objects, "
           f"{duration} frames at {fps} fps = {duration/fps:g} s, "
           f"{len(scene.timeline_markers)} markers")
@@ -80,8 +80,8 @@ def verify():
                 f"Wrong or duplicate channels: {name}, {set(tracks)^expected}")
         for key, track in tracks.items():
             points = track.keyframe_points
-            # The terminal sample at 88.0 s is a sentinel for interpolation.
-            # Frame 2201 lies one frame past the rendered range.
+            # The terminal sample at 106.0 s is a sentinel for interpolation.
+            # Frame 2651 lies one frame past the rendered range.
             require(not track.mute and track.is_valid and len(points) >= 2 and
                     points[0].co.x == 1 and points[-1].co.x == duration+1 and
                     all(p.interpolation == "LINEAR" for p in points),

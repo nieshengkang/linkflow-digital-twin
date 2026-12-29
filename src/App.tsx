@@ -47,6 +47,8 @@ const home: Screen = {
 const titles = { home: '总览', truck: '运输车辆', rack: '仓储货架', box: '货物追踪', trace: '全链路追踪' };
 
 const code = new URLSearchParams(window.location.search).get('trace')?.toUpperCase();
+const yardQuery = new URLSearchParams(window.location.search).get('yard')?.toLowerCase();
+const initialYard = !code && (yardQuery==='all' || TRUCK_UNITS.some(t=>t.id===yardQuery)) ? yardQuery : undefined;
 const replayHome: Screen = {
   ...home, truckId: replayTruck, slot: slotCode, rackId: replayRack, bay: bayCode, boxId: shipmentId,
 };
@@ -58,6 +60,7 @@ function initialScreens(): Screen[] {
   }
   if(isWorkId(code)) return [home,{...home,view:'trace',workId:code}];
   const box = BOX_CATALOG.find(item => item.code === code);
+  if(initialYard) return [{...home,focus:true,truckId:initialYard==='all'?home.truckId:initialYard}];
   return box ? [home, { ...home, view: 'trace', boxId: box.id }] : [home];
 }
 
@@ -67,7 +70,7 @@ export default function App() {
   const savedScreens = useRef<Screen[]>([home, { ...home, view: 'trace' }]);
   const player = usePlayback(code === archive.code, !!screen.panel);
   const projection = player.active ? project(player.frame) : undefined;
-  const hub=useHub(player.active || !!screen.panel);
+  const hub=useHub(player.active || !!screen.panel,initialYard);
   const data = projection ?? hub.snapshot;
   const metrics = hub.snapshot.dashboard;
   const dashboard = projection?.dashboard ?? metrics;
@@ -76,13 +79,17 @@ export default function App() {
   const savedOperations = useRef(operations);
   // The URL represents the visible shipment, including after closing a deep-linked replay.
   const traceCode = player.active ? archive.code : screen.view === 'trace' ? screen.workId ?? screen.boxId.toUpperCase() : null;
+  const yardCode = !traceCode && screen.view==='home' && hub.view==='yard' ?
+    (hub.selection?.view==='truck'?hub.selection.id.toUpperCase():'all') : null;
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.get('trace') === traceCode) return;
+    if (url.searchParams.get('trace') === traceCode && url.searchParams.get('yard')===yardCode) return;
+    if(yardCode) url.searchParams.set('yard',yardCode);
+    else url.searchParams.delete('yard');
     if (traceCode) url.searchParams.set('trace', traceCode);
     else url.searchParams.delete('trace');
     window.history.replaceState(window.history.state, '', url);
-  }, [traceCode]);
+  }, [traceCode,yardCode]);
   const startReplay = () => {
     savedScreens.current = screens;
     savedOperations.current = operations;
@@ -98,6 +105,7 @@ export default function App() {
     if (player.active) return issue;
     const truck=data.trucks[0], reserved=truck.slots.filter(s=>s.state==='reserved').length;
     if(issue.id==='dock') return {...issue,description:truck.code+' 当前预留 '+reserved+' 位，已装 '+truck.palletCount+' 位。请核对接驳安排。'};
+    if(issue.id==='replenish') return {...issue,description:'C 区空托盘待安排下一波补货，当前 TRK-03 执行返空器具卸货与预装货物发运。'};
     if(issue.id==='route') return {...issue,description:'BX-4092 当前位于 '+data.boxes[0].locationLabel+'。请复核 1 号装卸口与目标位 T1-B2。'};
     return issue;
   });
@@ -136,6 +144,17 @@ export default function App() {
     setScreens(stack => [...stack.slice(-15), next]);
   };
   const go = ({ view, id, position }: Destination) => open(view, id, position);
+  function locateYard(truckId:string,at?:number) {
+    const transfer=hub.snapshot.trucks.find(v=>v.id===truckId)?.yard?.steps.find(step=>step.at===at);
+    if(transfer && BOX_CATALOG.some(b=>b.id===transfer.key)) {
+      hub.seek(transfer.at);
+      hub.setComparing(false);
+      hub.setHeat(false);
+      hub.setView('yard');
+      hub.pick({view:'box',id:transfer.key},true);
+    } else hub.followTruck(truckId,at,false,transfer?.key==='rt-03'?'RT-03':undefined);
+    setScreens(stack=>[...stack.slice(-15),{...home,focus:true,truckId,boxId:screen.boxId}]);
+  }
   function locateWork(id:WorkId,at?:number) {
     hub.followWork(id,at);
     setScreens(stack=>[...stack.slice(-15),{...home,focus:true,boxId:screen.boxId}]);
@@ -175,6 +194,7 @@ export default function App() {
       open('trace', id);
       return;
     }
+    if(view==='truck' && screen.view==='home' && hub.selection?.view==='truck') return open('truck',hub.selection.id);
     const base = { ...screen, panel: undefined, agv: undefined, focus: false, view: 'home' as const };
     setScreens(view === 'home' ? [base] : [base, { ...base, view }]);
   };
@@ -195,8 +215,9 @@ export default function App() {
     : screen.view === 'box' || (!projection && screen.view === 'trace') ? { view:'box', id:screen.boxId }
     : screen.view === 'truck' ? { view:'truck', id:screen.truckId, position:screen.slot } : undefined;
   const locateLive = !projection && inspected ? () => {
-    hub.pick(inspected,true);
-    setScreens(stack => [...stack.slice(-15), { ...home, boxId:screen.boxId, focus:true }]);
+    if(inspected.view==='truck') hub.followTruck(inspected.id,undefined,false,inspected.position);
+    else hub.pick(inspected,true);
+    setScreens(stack => [...stack.slice(-15), { ...home, boxId:screen.boxId,truckId:screen.truckId, focus:true }]);
   } : undefined;
   const model = projection && inspected && sceneSelection(inspected, projection);
   const locateModel = model ? () => {
@@ -248,7 +269,8 @@ export default function App() {
               onOpenAgv={openAgv} onNavigate={open} />
           )}
           {screen.view === 'truck' && (
-            <TruckDetailView {...back} onLocate={locateLive} onTrace={openTrace} trucks={data.trucks} selectedTruckId={screen.truckId}
+            <TruckDetailView {...back} boxes={data.boxes} onYard={projection?undefined:locateYard}
+              onSeek={projection?undefined:hub.seek} onLocate={locateLive} onTrace={openTrace} trucks={data.trucks} selectedTruckId={screen.truckId}
               onSelectTruck={truckId => update({ truckId, slot: undefined })}
               selectedSlotId={screen.slot} onSelectSlot={slot => update({ slot })}
               showCutaway={!screen.exterior} onToggleCutaway={() => update({ exterior: !screen.exterior })}
@@ -263,7 +285,7 @@ export default function App() {
               onOpenBox={openBox} />
           )}
           {screen.view === 'box' && (
-            <BoxDetailView {...back} onLocate={locateLive} onTrace={openTrace} boxes={data.boxes} units={data.units} selectedBoxId={screen.boxId}
+            <BoxDetailView {...back} onLocate={locateLive} onTrace={openTrace} boxes={data.boxes} trucks={data.trucks} units={data.units} selectedBoxId={screen.boxId}
               onSelectBox={boxId => update({ boxId, trace: initialTrace })}
               onOpenAgv={id => open('agv', id)}
               onOpenRack={(id, bay) => open('rack', id, bay)}

@@ -2,30 +2,32 @@ import { AGV_UNITS, BOX_CATALOG, INITIAL_HOURLY_SERIES, RACK_ZONES, TRUCK_UNITS,
 import type { ActivityEvent, CargoBox, FlowStep, TruckUnit } from '../types';
 import { carrier, departures, duration, exitTime, jobFor, jobs, truckLane, type Job } from './plan.ts';
 import { timeText } from '../replay/motion.ts';
+import { arrivals, calls, reverseAt } from './yard.ts';
+import { yardAt, serviceAt, enteredAt, inYard } from './yardStatus.ts';
 import { workAt } from './work.ts';
 
-// Simulation time advances faster between dock departures. The day is supplied
+// Compress the dispatch wave consistently through all three gate passes. The day is supplied
 // once by the UI, so a backward seek cannot change the date or duplicate a load.
-const anchors = [[0,914],[31,925],[66,935],[exitTime(0),940],[exitTime(1),960],[exitTime(2),995],[duration,996]];
+const anchors = [[0,914],[31,925],[66,935],[exitTime(0),940],[exitTime(1),942],[exitTime(2),944],[duration,945]];
 export function clockAt(t: number) {
   const end = anchors.findIndex(([at],i) => i>0 && t<=at);
-  if (end<1) return 996*60;
+  if (end<1) return anchors.at(-1)![1]*60;
   const [a,start]=anchors[end-1], [b,finish]=anchors[end];
   return Math.round(60*(start+(finish-start)*(t-a)/(b-a)));
 }
 const stamp = (t:number) => timeText(clockAt(t)).slice(0,5);
 const agvFor = (j:Job) => AGV_UNITS[j.agent].code;
 
-function shipment(box:CargoBox,t:number): CargoBox {
+function shipment(box:CargoBox,t:number,trucks:TruckUnit[]): CargoBox {
   if (!box.truckId) return box;
-  const i=truckLane(box.truckId), truck=TRUCK_UNITS[i], job=jobFor(box.id);
+  const i=truckLane(box.truckId), truck=trucks[i], job=jobFor(box.id);
   const gone=t>=exitTime(i), leaving=t>=departures[i];
   const loaded=!job || t>=job.loaded;
   const loading=job && t>=job.handoff && !loaded;
   const moving=job && t>=job.lift && !loaded;
   const sorting=job && t>=job.pick && t<job.lift;
   const current=leaving ? 5 : loaded || loading ? 4 : moving ? 3 : sorting ? 2 : 1;
-  const status = gone ? '已发运' : leaving ? '驶出园区' : loaded ? '已装车' : '预留待装';
+  const status = gone ? '已发运' : leaving || t<arrivals[i] ? truck.statusLabel : '已装车';
   const locationLabel = loaded ? truck.code+' · '+box.truckSlotLabel+' · '+status
     : loading ? truck.dockLabel+' · 吊装至 '+box.truckSlotLabel
     : moving ? agvFor(job!)+' · 转运至'+truck.dockLabel
@@ -39,7 +41,7 @@ function shipment(box:CargoBox,t:number): CargoBox {
     if (k===4) return { ...entry, done:loaded, time:job?stamp(job.loaded):step.time,
       node:(loaded?'已装入 ':loading?'正在吊装 ':'预留待装 ')+truck.code+' · '+box.truckSlotLabel };
     if (k===5) return { ...entry, done:gone, time:stamp(exitTime(i)),
-      node:(gone?'已发运至':leaving?'驶出园区，前往':'计划发往')+truck.destination };
+      node:(gone?'已发运至':leaving?truck.statusLabel+'，前往':t<arrivals[i] && loaded?status+'，计划发往':'计划发往')+truck.destination };
     return { ...entry,done:true };
   });
   return { ...box, locationLabel, flow, statusTone:box.cargoType==='brown-empty' ? 'empty' : moving || loaded ? 'transit':'normal',
@@ -49,21 +51,27 @@ function shipment(box:CargoBox,t:number): CargoBox {
 function vehicle(truck:TruckUnit,i:number,t:number): TruckUnit {
   const assigned=jobs.filter(j=>j.lane===i);
   const open=assigned.filter(j=>t<j.loaded);
-  const gone=t>=exitTime(i), leaving=t>=departures[i], arriving=i===2 && t<15;
-  const reviewAt=assigned.at(-1)?.loaded ?? 18;
-  const reviewing=t<reviewAt && !open.length;
-  const statusLabel=gone?'已发运':leaving?'驶出园区':arriving?'倒车靠泊':reviewing?'装车复核':open.some(j=>t>=j.handoff)?'装车中'
-    :open.length?'等待接驳':t>=departures[i]-3.5?'封厢中':'待发运';
+  const yard=yardAt(truck,i,t,stamp);
+  const arriving=t<arrivals[i], gone=yard.departed;
+  const reviewAt=serviceAt(i);
+  const statusLabel=yard.phase;
   return truckWithTotals({
-    ...truck, statusLabel,statusTone:gone?'active':open.length?'loading':'ready',
+    ...truck, yard, statusLabel,statusTone:gone?'active':yard.atDock && t<reviewAt?'loading':'ready',
+    tasks:truck.tasks.map(task=>{
+      if(i===0 && task.id==='tk3') return {...task,note:open.length?'待接驳 '+open.length+' 箱':'装车完成 · 待核对记录'};
+      if(i===0 && task.id==='tk4' && !open.length) return {...task,note:'复称记录待核对'};
+      if(i===1 && task.id==='tk3') return {...task,note:truck.plate+' · '+truck.driver};
+      if(i===2 && task.id==='tk3') return {...task,note:'下一波补货 · 不占本车次',time:stamp(serviceAt(i))};
+      return task;
+    }),
     slots:truck.slots.map(slot=>{
       const job=slot.boxId && jobFor(slot.boxId);
       return job && t>=job.loaded ? {...slot,state:job.box.priority==='加急'?'priority':'loaded'} : slot;
     }),
     route:[
-      {id:'dock',time:i===2 ? stamp(15) : truck.route[0].time,place:truck.dockLabel+'靠泊',status:arriving?'active':'done'},
+      {id:'dock',time:i ? stamp(arrivals[i]) : truck.route[0].time,place:arriving?yard.location+' · '+yard.phase:truck.dockLabel+'靠泊',status:arriving?'active':'done'},
       {id:'load',time:stamp(reviewAt),place:open.length?'等待 '+open.length+' 个预留位接驳'
-        :arriving?'到站复核预装货物':reviewing?'预装货物复核中':'装车复核完成',
+        :yard.returnLoad ? 'RT-03 · '+yard.returnLoad.phase : '装车复核完成',
         status:arriving?'pending':t<reviewAt?'active':'done'},
       {id:'gate',time:stamp(exitTime(i)),place:'发往'+truck.destination,status:gone?'done':t<reviewAt?'pending':'active'},
       {id:'delivery',time:truck.route.at(-1)!.time,place:truck.destination+'签收',status:'pending'},
@@ -96,14 +104,24 @@ const milestones = [
     { at:j.handoff, kind:'robot', title:j.box.code+' 月台交接', detail:agvFor(j)+' · 吊具接货',id:j.id },
     { at:j.loaded, kind:'truck', title:j.box.code+' 装车完成', detail:j.box.truckSlotLabel+' · '+j.box.weightKg+' kg',id:j.id },
   ]),
-  ...TRUCK_UNITS.map((truck,i)=>({at:exitTime(i),kind:'outbound',title:truck.code+' 已发运',detail:truck.destination,id:truck.id})),
+  ...TRUCK_UNITS.flatMap((truck,i)=>{
+    const event=(at:number,stage:string,detail=truck.dockLabel)=>({
+      at,kind:at===exitTime(i)?'outbound':'truck',title:truck.code+' '+stage,detail,id:truck.id,
+    });
+    return [
+      ...(i===2?[event(enteredAt,'入园','东门核验通过'),event(9,'排队','Q-02 · 顺位等候'),
+        event(60,'卸货','RT-03 · 吊离 T3-A3'),event(70,'返空交接','RT-03 → RC-03'),event(76,'回仓','RT-03 · 返空接收位')]:[]),
+      ...(i>0?[event(calls[i],'叫号'),event(reverseAt[i],'倒车对位'),event(arrivals[i],'靠台完成')]:[]),
+      event(departures[i],'发车',truck.destination),event(exitTime(i),'已发运',truck.destination),
+    ];
+  }),
 ].sort((a,b)=>b.at-a.at);
 
 export function snapshotAt(t:number,day:number) {
   const work=workAt(t);
   const trucks=TRUCK_UNITS.map((truck,i)=>vehicle(truck,i,t));
   const units=jobs.map(job=>robot(job,t));
-  const boxes=BOX_CATALOG.map(box=>shipment(box,t));
+  const boxes=BOX_CATALOG.map(box=>shipment(box,t,trucks));
   const racks=RACK_ZONES.map(rack=>{
     const bays=rack.bays.map(bay=>{
       const job=bay.boxId ? jobFor(bay.boxId) : undefined;
@@ -146,7 +164,7 @@ export function snapshotAt(t:number,day:number) {
     events,hourlySeries,sparkline, todayThroughput:samples.reduce((s,h)=>s+h.inbound+h.outbound,startHour*360),
     pastEightTotal:sparkline.reduce((s,n)=>s+n,0), agvBattery:units[0].batteryPct, onTimeRate:96.8,
     occupiedBays:racks.flatMap(r=>r.bays).filter(b=>b.status==='occupied').length,
-    totalBays:36, activeTrucks:trucks.filter((_,i)=>t<exitTime(i)).length,
+    totalBays:36, activeTrucks:trucks.filter((_,i)=>inYard(i,t)).length,
     onlineDevices:54,totalDevices:55,onlineRate:5400/55,
   };
   return {trucks,racks,boxes,units,dashboard,work};

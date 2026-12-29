@@ -10,7 +10,7 @@ interface Props {
   orders:()=>void; onBack:()=>void; backTitle:string;
 }
 const icon={reserve:Container,intake:Package,staging:Forklift};
-const ticks=[0,11,22,33,44,55,66,77,88];
+const ticks=Array.from({length:9},(_,i)=>Math.round(i*duration/8));
 const percent=(s:number)=>100*s/duration+'%';
 export function WorkTrace({hub,active,select,locate,orders,onBack,backTitle}:Props) {
   const {time,snapshot:{dashboard,work}}=hub;
@@ -37,7 +37,7 @@ export function WorkTrace({hub,active,select,locate,orders,onBack,backTitle}:Pro
           <span>已完成 <b>{done} / {work.length}</b></span>
           <div className="work-key"><i/>待接取<i/>搬运与加工<i/>已完成</div>
           <button aria-label={hub.paused?'继续仿真':'暂停仿真'} onClick={hub.toggle}>
-            {hub.paused?<Play size={14}/>:<Pause size={14}/>}{elapsedText(time)} / 01:28</button>
+            {hub.paused?<Play size={14}/>:<Pause size={14}/>}{elapsedText(time)} / {elapsedText(duration)}</button>
         </div>
         <div className="work-grid work-scale">
           <span>作业对象</span>

@@ -5,20 +5,22 @@ import type { Destination } from '../data/operations';
 import type { StationId } from './equipment';
 import { tasks, type WorkId, type WorkTarget } from './work';
 
-export type HubView = 'all' | 'reserve' | 'storage' | 'intake' | 'staging' | 'shipping';
+export type HubView = 'all' | 'reserve' | 'storage' | 'intake' | 'staging' | 'shipping' | 'yard';
 export type HubTarget = Destination | WorkTarget | {view:'intake'; id:string; position?:undefined}
   | {view:'equipment'; id:StationId; position?:undefined};
 export type CameraState = {eye:[number,number,number]; aim:[number,number,number]};
 
-export function useHub(blocked:boolean) {
+export function useHub(blocked:boolean, initialYard?:string) {
+  const truck=initialYard && initialYard!=='all'?initialYard:null;
+  const start=truck ? 0 : initialTime;
   const [day]=useState(()=>new Date().setHours(0,0,0,0));
-  const head=useRef(initialTime);
-  const [time,setTime]=useState(initialTime);
+  const head=useRef(start);
+  const [time,setTime]=useState(start);
   const [speed,setSpeed]=useState(1);
   const [paused,setPaused]=useState(false);
-  const [selection,select]=useState<HubTarget | null>(null);
-  const [following,follow]=useState(false);
-  const [view,setView]=useState<HubView>('all');
+  const [selection,select]=useState<HubTarget | null>(truck?{view:'truck',id:truck}:null);
+  const [following,follow]=useState(!!truck);
+  const [view,setView]=useState<HubView>(initialYard?'yard':'all');
   const orbit=useRef<CameraState | null>(null);
   const [labels,setLabels]=useState(true);
   const [comparing,setComparing]=useState(false);
@@ -51,6 +53,14 @@ export function useHub(blocked:boolean) {
     follow(!!target && track);
     if (track) orbit.current=null;
   }
+  function followTruck(id:string,at?:number,play=false,position?:string) {
+    if(at!==undefined) seek(at);
+    if(play) setPaused(false);
+    setComparing(false);
+    setHeat(false);
+    setView('yard');
+    pick({view:'truck',id,position},true);
+  }
   function followWork(id:WorkId,at?:number,play=false) {
     if(at!==undefined) seek(at);
     if(play) setPaused(false);
@@ -62,7 +72,7 @@ export function useHub(blocked:boolean) {
     pick(back?{view:'equipment',id:'fl-01'}:{view:'work',id},true);
   }
   return {snapshot,time,head,speed,setSpeed,stopped,paused,seek,toggle:()=>setPaused(p=>!p),
-    selection,pick,following,follow,followWork,view,setView,orbit,labels,setLabels,heat,setHeat,
+    selection,pick,following,follow,followWork,followTruck,view,setView,orbit,labels,setLabels,heat,setHeat,
     comparing,setComparing,group,setGroup};
 }
 export type Hub=ReturnType<typeof useHub>;

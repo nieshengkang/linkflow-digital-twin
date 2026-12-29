@@ -6,7 +6,7 @@ export function move(t: number, start: number, end: number) {
   return (x < k ? .5*x*x/k : x > 1-k ? 1-k-.5*(1-x)*(1-x)/k : x-k/2) / (1-k);
 }
 
-export const duration = 88;
+export const duration = 106;
 export const intakeCount = 12;
 export const spurSeconds=2.8;
 export const loopLength=2*(14+Math.PI*1.48);

@@ -5,7 +5,7 @@ import { BOX_CATALOG, isLoaded, RACK_ZONES, TRUCK_UNITS } from '../src/data/mock
 import { cargoPhase } from '../src/data/journey.ts';
 import { search } from '../src/data/search.ts';
 import { bayPoint, carrier, cargoPoint, departures, duration, exitTime, goods, hoist, initialTime, jobs,
-  posesAt, slotPoint, tote, travel, intakeScan, intakeCount, intakeId, readers, spurs, spurSeconds,
+  posesAt, slotPoint, tote, slotPose, intakeScan, intakeCount, intakeId, readers, spurs, spurSeconds,
   stackerAt } from '../src/hub/plan.ts';
 import { packAt, packSteps } from '../src/hub/packing.ts';
 import { reserveAt, reserveTasks } from '../src/hub/reserve.ts';
@@ -164,8 +164,8 @@ test('扩建 GLB 的立体库七排七列、两台堆垛机、包装线、暂存
     assert.ok(parts.has(i===0?'PackLabel':'PackSeal'));
   }
 });
-test('88 秒内两台堆垛机错峰取货，各自完成一次交接并空载回程',()=>{
-  assert.equal(duration,88);
+test('106 秒内两台堆垛机错峰取货，各自完成一次交接并空载回程',()=>{
+  assert.equal(duration,106);
   assert.equal(reserveTasks.length,2);
   assert.notEqual(reserveTasks[0].start,reserveTasks[1].start);
   for(const [i,task] of reserveTasks.entries()) {
@@ -189,7 +189,7 @@ test('88 秒内两台堆垛机错峰取货，各自完成一次交接并空载�
     near([previous.y,previous.z],[task.homeY,task.homeZ]);
   }
 });
-test('按 25 fps 检查 2200 帧，三台车体互不碰撞，取货、移交及装车连续',()=>{
+test('按 25 fps 检查 2650 帧，三台车体互不碰撞，取货、移交及装车连续',()=>{
   let previous=jobs.map(j=>cargoPoint(j.box,0));
   for(let frame=0;frame<=duration*25;frame++){
     const t=frame/25;
@@ -205,7 +205,7 @@ test('按 25 fps 检查 2200 帧，三台车体互不碰撞，取货、移交及
     const devices=jobs.map(j=>carrier(j,t));
     for(const job of jobs) {
       const at=cargoPoint(job.box,t);
-      const {agent,lift,handoff,loaded,slot,bay,lane}=job;
+      const {agent,lift,handoff,loaded,bay,lane}=job;
       const robot=devices[agent];
       assert.ok(distance(previous[agent],at)<.18,'jump at '+t+' on '+job.id);
       previous[agent]=at;
@@ -217,7 +217,7 @@ test('按 25 fps 检查 2200 帧，三台车体互不碰撞，取货、移交及
         near(at,hoist(job,t));
         near(at,base['Grip'+(lane+1)].p);
         assert.ok(!robot.carrying);
-      } else near(at,[slot[0]+travel(lane,t),slot[1],slot[2]]);
+      } else near(at,slotPose(job.box.truckSlotLabel,t).p);
       for(const other of devices.slice(agent+1)){
         assert.ok(Math.abs(other.x-robot.x)>2.12 || Math.abs(other.z-robot.z)>1.74,'collision at '+t);
       }

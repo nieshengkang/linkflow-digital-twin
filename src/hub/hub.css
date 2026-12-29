@@ -73,8 +73,8 @@
 .hub-field [data-marker="1"] {--accent:#007661}
 .hub-field [data-marker="2"] {--accent:#7940d3}
 .hub-field .hub-pin[data-marker] {border-color:var(--accent)}
-.hub-pin:is([data-marker],.pin-work)::before {height:var(--stem,14px);background:var(--accent);width:1px}
-.hub-pin:is([data-marker],.pin-work)::after {top:calc(100% + var(--stem,14px))}
+.hub-pin:is([data-marker],.pin-work,.pin-truck)::before {height:var(--stem,14px);background:var(--accent);width:1px}
+.hub-pin:is([data-marker],.pin-work,.pin-truck)::after {top:calc(100% + var(--stem,14px))}
 .hub-watch {padding:11px 12px 9px 16px;border-bottom:1px solid #dbe4f2;position:relative}
 .hub-watch::before {content:"";position:absolute;inset:12px auto 12px 7px;width:3px;background:var(--accent);border-radius:4px}
 .hub-watch>div {display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -93,7 +93,7 @@
 .hub-cameras button[aria-pressed=true],.hub-zoom button:hover,.hub-info header button:hover,.hub-cameras button:hover {color:#1457ec;background:#e5efff}
 .hub-cameras .hub-mode[aria-pressed=true] {color:white;background:#2463eb}
 .hub-field .pin-equipment {--accent:#176478}
-@container (max-width:835px) {
+@container (max-width:930px) {
   .hub-cameras .hub-mode svg {display:none}
 }
 .hub-key {position:absolute;top:61px;left:13px;gap:5px;font-size:11px;padding:5px 10px;border-radius:6px}
@@ -174,4 +174,38 @@
   .hub-cargo {display:none}
   .hub-pair {margin-bottom:4px}
   .hub-info header,.hub-info footer {padding:6px 11px}
+}
+.yard-fleet,.yard-switch {display:flex;align-items:center;gap:5px}
+.yard-fleet {position:absolute;bottom:61px;left:13px;max-width:calc(100% - 26px);font-variant-numeric:tabular-nums}
+.hub-field .yard-fleet button {padding:7px 11px;gap:9px;border-radius:10px;background:#ffffffef;box-shadow:0 3px 9px #183c6225;border:1px solid #fff;color:#164687}
+.yard-fleet span {display:grid;text-align:left;font-size:12px}
+.yard-fleet small {color:#526581;font-size:10px}
+.yard-fleet strong {color:#027562;font-size:11px}
+.yard-fleet .is-gone strong {color:#546681}
+.hub-field .yard-fleet .yard-play {color:#fff;background:#195edc;height:45px;border-color:#296ce8}
+.hub-field .yard-fleet button:hover {border-color:#2463eb;box-shadow:0 2px 11px #0d479a52}
+.yard-switch {margin-bottom:10px}
+.hub-field .yard-switch button {flex:1;border-radius:6px;color:#456185;font-size:11px;padding:4px 0;background:#edf3fa}
+.hub-field .yard-switch button[aria-pressed=true],.hub-field .yard-switch button:hover {background:#185edf;color:white}
+.hub-field .yard-panel .work-jumps button {flex-basis:17%}
+@container (max-width:950px){
+  .hub-field .yard-fleet button {gap:5px;padding-inline:7px}
+  .yard-fleet button:not(.yard-play) svg {display:none}
+  .hub-cameras button {padding-inline:5px}
+}
+@container (max-height:490px){
+  .yard-fleet small {display:none}
+  .hub-field .yard-fleet .yard-play {height:33px}
+  .yard-panel .hub-pair {margin-bottom:4px}
+  .yard-panel .yard-switch {margin-bottom:6px}
+  .yard-panel .work-jumps {margin:6px 0 0}
+  .yard-panel .hub-body {padding-top:6px}
+  .yard-panel .hub-links {margin-top:6px}
+  .yard-panel header,.yard-panel footer {padding-block:6px}
+}
+.hub-field .yard-panel .work-jumps[data-return=true] button {flex-basis:28%}
+@container (max-height:555px) {
+  .yard-fleet {flex-direction:column;align-items:stretch}
+  .hub-field .yard-fleet button {justify-content:space-between;gap:7px}
+  .hub-field .yard-fleet .yard-play {justify-content:center}
 }

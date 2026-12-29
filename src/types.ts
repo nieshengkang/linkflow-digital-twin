@@ -60,7 +60,21 @@ export interface RouteStop {
   status: 'done' | 'active' | 'pending';
 }
 
+export interface YardState {
+  phase: string;
+  location: string;
+  speedKmh: number;
+  queue: number;
+  gear: 'D' | 'R' | 'P';
+  atDock: boolean;
+  departed: boolean;
+  detail: string;
+  steps: {key:string; label:string; at:number; time:string; state:'done'|'active'|'pending'}[];
+  returnLoad?: {slot:string; phase:string; holder:string; unloaded:boolean; received:boolean};
+}
+
 export interface TruckUnit {
+  yard?: YardState;
   id: string;
   code: string;
   plate: string;

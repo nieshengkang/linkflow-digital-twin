@@ -10,13 +10,14 @@ import {
   Package, Route,
   Truck,
 } from 'lucide-react';
-import type { AgvUnit, CargoBox } from '../types';
+import type { AgvUnit, CargoBox, TruckUnit } from '../types';
 import { FEATURED_IDS } from '../data/mockData';
 
 interface BoxDetailViewProps {
   onLocate?: () => void;
   onTrace: (id: string) => void;
   boxes: CargoBox[];
+  trucks: TruckUnit[];
   units: AgvUnit[];
   selectedBoxId: string;
   onSelectBox: (boxId: string) => void;
@@ -28,7 +29,7 @@ interface BoxDetailViewProps {
 }
 
 export function BoxDetailView({
-  boxes, units,
+  boxes, units, trucks,
   selectedBoxId,
   onSelectBox,
   onBack,
@@ -42,6 +43,7 @@ export function BoxDetailView({
   const box = boxes[currentIdx];
   const carrier = units.find(unit => unit.linkedBoxId === box.id);
   const { truckId, truckSlotLabel } = box;
+  const yard=trucks.find(t=>t.id===truckId)?.yard;
   const { rackId, bayCode } = (onLocate && jobFor(box.id)?.box) || box;
   const featured = boxes.filter(b => FEATURED_IDS.includes(b.id));
   const thumbnails = FEATURED_IDS.includes(box.id) ? featured : [...featured.slice(0, 3), box];
@@ -217,7 +219,7 @@ export function BoxDetailView({
               {truckId && truckSlotLabel && (
                 <button type="button" className="relation-btn" onClick={() => onOpenTruck(truckId, truckSlotLabel)}>
                   <span>
-                    <span className="relation-label"><Truck size={13} /> 关联车辆 · {box.flow[5].done ? '已发运' : box.flow[4].done ? '已装车' : '预留待装'}</span>
+                    <span className="relation-label"><Truck size={13} /> 关联车辆 · {yard?.phase ?? (box.flow[5].done ? '已发运' : box.flow[4].done ? '已装车' : '预留待装')}</span>
                     {truckId.toUpperCase()} · {truckSlotLabel}
                   </span>
                   <ArrowUpRight size={15} />

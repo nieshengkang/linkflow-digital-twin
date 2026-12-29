@@ -1,3 +1,6 @@
+import { yardPoses, onTruck, docks, parkX } from './yard.ts';
+import { returnPoses } from './returnLoad.ts';
+export { arrivals, departures, docks, parkX, exitTime } from './yard.ts';
 import { packingPoses, packAt } from './packing.ts';
 import { reservePoses } from './reserve.ts';
 import { forkliftPoses } from './forklift.ts';
@@ -15,23 +18,19 @@ export const initialTime = 9;
 export const rackZ = -8.5;
 export const pickupZ = -6.35;
 export const transferX = 9.55;
-export const parkX = 11.8;
 export const rackCentres = [-13.8, -4.4, 5];
-export const docks = [-4.15, 1.45, 7.05];
-export const departures = [70, 75, 80];
-export const exitTime = (lane: number) => departures[lane] + 6;
 export const truckLane = (id: string) => TRUCK_UNITS.findIndex(t => t.id === id);
 export function bayPoint(code: string): Point {
   const [zone, tier, col] = code.split('-');
   return [rackCentres['ABC'.indexOf(zone)] + (+col - 2.5)*2.16, [.16,1.88,3.6][+tier-1], rackZ];
 }
-export function slotPoint(label: string, offset = 0): Point {
+export function slotPoint(label: string): Point {
   const lane = +label[1]-1;
-  return [parkX + .79 + (+label[4]-1)*1.304 + offset, 1.41, docks[lane] + ('ABC'.indexOf(label[3])-1)*.918];
+  return [parkX + .79 + (+label[4]-1)*1.304, 1.41, docks[lane] + ('ABC'.indexOf(label[3])-1)*.918];
 }
-export function travel(lane: number, t: number) {
-  const start = departures[lane];
-  return (lane === 2 ? 10*(1-move(t,0,15)) : 0) + 19*move(t,start,start+8);
+export function slotPose(label:string,t:number) {
+  const lane=+label[1]-1, [x,y,z]=slotPoint(label);
+  return onTruck(lane,t,[x-parkX,y,z-docks[lane]]);
 }
 export const jobs = [
   { id:'bx-4092', pick:0, dock:23, agent:0 },
@@ -91,7 +90,7 @@ export function cargoPoint(box: CargoBox, t: number): Point {
     return [x,deck,z+(rackZ-pickupZ)*fork];
   }
   if (box.bayCode && (!job || t<job.lift)) return bayPoint(box.bayCode);
-  return slotPoint(box.truckSlotLabel!,travel(truckLane(box.truckId!),t));
+  return slotPose(box.truckSlotLabel!,t).p;
 }
 
 // The intake loop holds pre-admission totes. They do not enter outbound inventory.
@@ -133,15 +132,11 @@ export function tote(i: number, t: number): Pose {
 }
 
 export function posesAt(t: number) {
-  const poses: Record<string, Pose> = { ...reservePoses(t), ...packingPoses(t), ...forkliftPoses(t) };
+  const poses: Record<string, Pose> = { ...reservePoses(t), ...packingPoses(t), ...forkliftPoses(t), ...yardPoses(t), ...returnPoses(t) };
   for (let i=0;i<3;i++) {
-    const n=i+1, offset=travel(i,t);
-    poses['Truck'+n]={p:[parkX+offset,0,docks[i]]};
-    for (let k=0;k<4;k++) poses['Wheel'+n+'_'+k]={p:[[1.274,2.394,5.888,8.146][k],.503,0],roll:-offset/.503};
-    const roof = i===2 ? 1 : move(t,departures[i]-3.5,departures[i]-.6);
-    poses['Canvas'+n]={p:[6.48,3.62,0],scale:[Math.max(.018,roof),1,1]};
-    // The third lane inspects a preloaded vehicle, with no moving crane.
+    // The third hoist handles RT-03 via returnPoses.
     if(i===2) continue;
+    const n=i+1;
     const elapsed=t-spurs[i].turn;
     const raised=move(elapsed,-.26,0)-move(elapsed,1.51,1.77);
     poses['Transfer'+n]={p:[0,.985+.065*raised,8.03]};
@@ -162,7 +157,9 @@ export function posesAt(t: number) {
     for (let k=0;k<2;k++) poses['Caster'+n+'_'+k]={p:[k? .62:-.62,.139,0],roll:-(x-job.bay[0])/.139};
   }
   for (const box of BOX_CATALOG) {
-    if (box.truckId) poses[box.code]={p:cargoPoint(box,t)};
+    if (!box.truckId) continue;
+    const job=jobFor(box.id);
+    poses[box.code]=job && t<job.loaded ? {p:cargoPoint(box,t),yaw:0} : slotPose(box.truckSlotLabel!,t);
   }
   for (let i=0;i<intakeCount;i++) poses['Tote'+i]=tote(i,t);
   return poses;

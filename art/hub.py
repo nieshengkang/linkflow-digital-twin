@@ -6,7 +6,10 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from machines import carton, robot, lorry, conveyors
 from facility import *
 from preview import studio, light
-from extension import services, refrigerated_store, inspection_bay
+from extension import services, refrigerated_store
+from yard import yard
+from returns import returns
+import bmesh
 from highbay import high_bay
 from packing import packing_area
 from staging import staging_area
@@ -20,6 +23,22 @@ robot()
 conveyors()
 lorry(open_top=True)
 racking([])
+
+
+# Split the archive's shared axle mesh into tyres with local pivots.
+# Only the body uses the stretched wheelbase. Wheel rims stay circular.
+for suffix, sign in [('L', -1), ('R', 1)]:
+    mesh = nodes['Wheel0'].data.copy()
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y*sign > 0], context='VERTS')
+    for v in bm.verts:
+        v.co.y = (v.co.y + sign*.967)*1.347
+    bm.to_mesh(mesh)
+    bm.free()
+    make_node('Tyre'+suffix, None, (0,0,0), mesh)
+
+stop_light = mat('Brake lights', 'ff190f', .21, .15, 3.4)
 
 
 def fleet(n):
@@ -36,12 +55,32 @@ def fleet(n):
     fork.finish()
     inner.finish()
     lettering('AGV-0'+str(n),a,(0,.317,.867),.363,.076)
-    make_node(b,None,(0,0,0)).scale=(1.258,1.347,1)
+    make_node(b,None,(0,0,0))
+    for k in range(4):
+        for side in ('L','R'):
+            instance('Tyre'+side,'Wheel'+str(n)+'_'+str(k)+side,(0,0,0),b)
+    for key, color, span in [('Stop',stop_light,1.24), ('Back',lamp,.848)]:
+        lights=Part(key+str(n),b)
+        for sign in sides:
+            lights.box(color,0,0,span*sign,.041,.128,.307,.009)
+        lights.finish()
+    parent = b
+    b = 'Body'+str(n)
+    make_node(b,parent,(0,0,0)).scale=(1.258,1.347,1)
     for name in ['Chassis','Cab','Trailer','Curtain']:
         src=nodes[name]
         instance(name,name+str(n),(0,0,0),b).location=src.location
-    for k in range(4):
-        instance('Wheel0','Wheel'+str(n)+'_'+str(k),(0,0,0),b)
+    id_code = ('A 83921','A 61047','B 45209')[n-1]
+    lettering(id_code,b,(9.104,.755,0),.437,.099,navy)
+    nodes['ID '+id_code].rotation_euler.z = pi/2
+    lettering('DC  /  0'+str(n),b,(-.097,2.606,0),1.21,.257,paint)
+    nodes['ID DC  /  0'+str(n)].rotation_euler.z = -pi/2
+    pads = Part('SlotPads'+str(n), b)
+    for row in (-1,0,1):
+        for col in range(6):
+            for dx in (-.36,.36):
+                pads.box(rubber,(.79+1.304*col+dx)/1.258,1.377,row*.918/1.347,.119,.066,.586)
+    pads.finish()
     cover = Part('Canvas'+str(n),b)
     skin = white if n == 2 else blue
     cover.box(skin,-3.24,0,0,6.48,.107,2.377,.02)
@@ -73,8 +112,13 @@ def fleet(n):
     else:
         lettering('LINKFLOW','Side'+str(n),(3.233,2.51,1.222),3.216,.415,paint)
     lettering('TRK-0'+str(n),b,(7.074,1.59,1.153),.526,.111)
+    # The outside face also needs its own livery when entering from the east.
+    other=instance('Side'+str(n),'FarSide'+str(n),(6.48,0,0),b)
+    other.rotation_euler.z=pi
+    decal='ID '+('LINKFLOW    /    COLD' if n==2 else 'LINKFLOW')
+    instance(decal,'FarLogo'+str(n),(3.233,2.51,1.222),other.name)
     if n==3:
-        inspection_bay(plan['docks'][2])
+        returns()
     else:
         gantry(n,plan['docks'][n-1])
 
@@ -121,6 +165,7 @@ def pose(key,value):
 
 prototypes=list(nodes)
 building_shell(plan['docks'])
+yard()
 services()
 refrigerated_store()
 high_bay()
@@ -146,13 +191,20 @@ for i,x in enumerate((-17,-7,3,15,24)):
 scene.camera=make_node('Overview',None,(16.07,31.28,52.72),bpy.data.cameras.new('Overview'))
 scene.camera.rotation_euler=(Vector(coord((.75,2.3,-3)))-scene.camera.location).to_track_quat('-Z','Y').to_euler()
 scene.camera.data.lens=37
+outdoor=make_node('Yard overview',None,(72,55,73),bpy.data.cameras.new('Yard overview'))
+outdoor.rotation_euler=(Vector(coord((38,1,10)))-outdoor.location).to_track_quat('-Z','Y').to_euler()
+outdoor.data.lens=37
+light('Yard daylight',(40,32,12),15500,36.,(1.,.97,.94))
 scene.frame_end=(len(plan['samples'])-1)*plan['stride']
 scene.render.fps=plan['fps']
 for sec,title in [(0,'取货'),(6,'移载车到位'),(10,'一号机伸叉'),(12.2,'叉车接货'),
                   (13,'P-01 分流'),(15.6,'一号机离架'),(16,'P-02 分流'),(23,'一号月台'),
                   (26,'包装复核'),(28,'二号机伸叉'),(32,'包装送出'),(37,'二号月台'),
                   (41,'B 区取货'),(42.8,'OUT-01 交接'),(46,'叉车落托'),(58,'补装'),
-                  (60.8,'OUT-02 交接'),(70,'发运')]:
+                  (60.8,'OUT-02 交接'),(3.2,'门禁放行'),(9,'双车排队'),(22.6,'二号车倒车'),
+                  (36,'冷链车靠台'),(40.6,'三号车倒车'),(53,'三号车靠台'),(60,'返空起吊'),
+                  (70,'返空交接 / 一号车发车'),(76,'返空进仓'),(86,'一号车过闸'),
+                  (94,'二号车过闸'),(102,'三号车过闸')]:
     scene.timeline_markers.new(title,frame=round(sec*scene.render.fps)+1)
 
 

@@ -184,7 +184,7 @@ export function HomeView({
             <div className="metric-row">
               <div className="metric-row-left">
                 <span className="metric-icon sky"><Truck size={14} /></span>
-                <span>月台车辆</span>
+                <span>{projection?'月台车辆':'在园车辆'}</span>
               </div>
               <div className="metric-val">
                 <AnimatedNumber value={activeTrucks} formatComma={false} />

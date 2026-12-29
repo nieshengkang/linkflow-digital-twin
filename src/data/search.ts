@@ -35,17 +35,19 @@ function buildIndex(snapshot?: Projection | Snapshot) {
     });
   }
   for (const truck of TRUCK_UNITS) {
+    const yard=truck.yard, cage=yard?.returnLoad;
     items.push({
       group: 'truck', title: truck.code + ' · ' + truck.plate,
       subtitle: truck.driver + ' · ' + truck.dockLabel + ' → ' + truck.destination,
-      location: truck.statusLabel + ' · 已装 ' + truck.palletCount + '/' + truck.maxPallets,
-      target: { view: 'truck', id: truck.id }, keys: [truck.code, truck.plate, truck.driver, truck.destination],
+      location: (yard ? yard.location+' · ' : '') + truck.statusLabel + ' · 已装 ' + truck.palletCount + '/' + truck.maxPallets,
+      target: { view: 'truck', id: truck.id }, keys: [truck.code, truck.plate, truck.driver, truck.destination, yard?.location ?? '',yard?.phase ?? '',cage?'RT-03 返空器具':''],
     });
     for (const slot of truck.slots) {
+      const returning=cage?.slot===slot.label && !cage.unloaded;
       const cargo = slot.boxId?.toUpperCase();
       items.push({
-        group: 'slot', title: slot.label + ' · ' + ({ empty: '空位', reserved: '预留待装', loaded: '已装车', priority: '加急已装' })[slot.state],
-        subtitle: cargo ? cargo + ' · ' + slot.sku : '尚未分配货物', location: truck.code + ' · ' + truck.plate,
+        group: 'slot', title: slot.label + ' · ' + (returning?'返空待卸':({ empty: '空位', reserved: '预留待装', loaded: '已装车', priority: '加急已装' })[slot.state]),
+        subtitle: returning?'RT-03 · 返空器具':cargo ? cargo + ' · ' + slot.sku : '尚未分配货物', location: truck.code + ' · ' + truck.plate,
         target: { view: 'truck', id: truck.id, position: slot.label }, keys: [slot.label, slot.orderNo ?? ''],
       });
     }
