@@ -129,7 +129,7 @@ export function HomeView({
             aria-pressed={focused} onClick={() => onFocus(!focused)}
           >
             {focused ? <Maximize2 size={13} /> : <Crosshair size={13} />}
-            {focused ? '退出聚焦' : road?'聚焦运输地图':'聚焦核心作业区'}
+            {focused ? '退出聚焦' : road?'聚焦运输地图':hub.view==='park'?'聚焦园区全景':'聚焦核心作业区'}
           </button>
           {!focused && <button type="button" className={'ctrl-chip alert-chip' + (activeIssues.length ? ' pending' : '')}
             onClick={() => openIssues()}>
@@ -137,7 +137,7 @@ export function HomeView({
           </button>}
         </div>}
 
-        {focus ? <FocusDock road={road} onGo={onGo}
+        {focus ? <FocusDock park={hub.view==='park'} road={road} onGo={onGo}
           pendingTasks={pendingTasks} pendingTruckId={pendingTruckId} /> : <>
         <aside className="left-rail">
           <div className="glass-card kpi-hero-card stagger-in" style={{ ['--delay' as string]: '120ms' }}>

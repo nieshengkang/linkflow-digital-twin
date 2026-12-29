@@ -66,6 +66,18 @@ def verify():
           f"{duration} frames at {fps} fps = {duration/fps:g} s, "
           f"{len(scene.timeline_markers)} markers")
     check_images(repo)
+    for name, camera, target in [
+        ('01 园区全景', 'Park panorama', 'WarehouseShell'),
+        ('02 全仓剖面', 'Overview', 'ColdStore'),
+        ('03 冷链库内部', 'Cold room', 'ColdInterior'),
+    ]:
+        layer = scene.view_layers[name]
+        require(scene.objects[camera].type == 'CAMERA', f"Missing {camera}")
+        require(target in layer.objects, f"Missing {target} in {name}")
+        require(('WarehouseShell' in layer.objects) == (target == 'WarehouseShell'), name)
+        require(('ColdInterior' in layer.objects) == (target == 'ColdInterior'), name)
+        require(('ColdStore' in layer.objects) != (target == 'ColdInterior'), name)
+        require(all(n in layer.objects for n in samples[0]), f"Missing moving element in {name}")
     ids = set(samples[0])
     animated = {o.name for o in scene.objects if o.animation_data and o.animation_data.action}
     require(ids == animated, f"Tracks missing={sorted(ids-animated)}, extra={sorted(animated-ids)}")

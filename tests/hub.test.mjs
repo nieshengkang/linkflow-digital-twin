@@ -41,6 +41,49 @@ test('12 件预检货物只在光束范围内读码，预测的下次读码时�
     }
   }
 });
+
+test('全景厂房及外围道路独立于动态节点，切换屋顶不隐藏月台设备',()=>{
+  const model=hubModel();
+  const node=i=>model.nodes[i];
+  const root=new Map(model.scenes[model.scene??0].nodes.map(i=>[node(i).name,node(i)]));
+  const shell=root.get('WarehouseShell');
+  assert.ok(shell);
+  const sections=new Map(shell.children.map(i=>[node(i).name,node(i)]));
+  for(const name of ['FrontCladding','WestCladding','NorthCladding','WingEast','WingSouth','OfficeEast',
+    'WarehouseDocks','WarehouseFront','WarehouseRoof','WarehouseAirPlant','SurroundStreet','SurroundFence']) {
+    assert.ok(model.meshes[sections.get(name)?.mesh]?.primitives.length,name);
+  }
+  const moving=new Set(Object.keys(posesAt(0)));
+  function check(part) {
+    assert.ok(!moving.has(part.name),part.name);
+    for(const child of part.children??[]) check(node(child));
+  }
+  check(shell);
+  for(const name of ['Facade','WestWall','RoofTruss','ColdStore','ColdInterior','Yard']) assert.ok(root.has(name),name);
+});
+
+test('冷链库剖面含三个冷风机与六排示例托位，独立于业务库存和车位',()=>{
+  const asset=hubModel();
+  const cold=asset.nodes.find(n=>n.name==='ColdInterior');
+  const children=n=>(n.children??[]).map(i=>asset.nodes[i]);
+  const equipment=children(cold);
+  assert.equal(equipment.filter(n=>/^ColdAir[1-3]$/.test(n.name)).length,3);
+  const shelves=equipment.filter(n=>/^ColdRow[A-F]$/.test(n.name));
+  assert.equal(shelves.length,6);
+  const ids=new Set();
+  for(const row of shelves) {
+    const pallets=children(row).filter(n=>n.name.startsWith('ColdPallet'));
+    assert.equal(pallets.length,12);
+    for(const pallet of pallets) {
+      assert.match(pallet.name,/^ColdPallet[A-F][1-5][1-3]$/);
+      assert.equal(pallet.name.at(-3),row.name.at(-1));
+      ids.add(pallet.name);
+    }
+  }
+  assert.equal(ids.size,72);
+  assert.ok(BOX_CATALOG.every(b=>!ids.has(b.code)));
+  assert.equal(snapshot(17).boxes.length,65);
+});
 test('IN-06、IN-02 各读码一次，沿支线送至对应包装员，原件经贴标或压封进入成品辊道',()=>{
   assert.deepEqual(spurs.map(s=>[intakeId(s.index),s.name,s.x]),[
     ['IN-06','P-01',-15.5],['IN-02','P-02',-6],

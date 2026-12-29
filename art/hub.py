@@ -7,6 +7,8 @@ from machines import carton, robot, lorry, conveyors
 from facility import *
 from preview import studio, light
 from extension import services, refrigerated_store
+from envelope import warehouse_envelope
+from cold_room import cold_interior
 from yard import yard
 from returns import returns
 import bmesh
@@ -168,6 +170,8 @@ building_shell(plan['docks'])
 yard()
 services()
 refrigerated_store()
+warehouse_envelope()
+cold_interior()
 high_bay()
 intake()
 packing_area()
@@ -184,6 +188,9 @@ bpy.ops.export_scene.gltf(filepath=str(OUT/'hub.glb'),export_format='GLB',
                          export_animations=False,export_apply=True,export_yup=True,
                          export_cameras=False,export_lights=False)
 
+# Blender uses its own curve lettering. The web version renders the Chinese
+# station name in the same space using the system's native fonts.
+lettering('PUDONG   /   DC  01','WarehouseShell',(6.05,12.15,18.17),12.65,1.5,paint)
 studio()
 for i,x in enumerate((-17,-7,3,15,24)):
     light('High bay %02d'%i,(x,16.4,-17.2),2400,8.5,(.95,.978,1.))
@@ -194,6 +201,16 @@ scene.camera.data.lens=37
 outdoor=make_node('Yard overview',None,(72,55,73),bpy.data.cameras.new('Yard overview'))
 outdoor.rotation_euler=(Vector(coord((38,1,10)))-outdoor.location).to_track_quat('-Z','Y').to_euler()
 outdoor.data.lens=37
+def inspection_camera(name, eye, target, lens):
+    camera = make_node(name,None,eye,bpy.data.cameras.new(name))
+    camera.rotation_euler=(Vector(coord(target))-camera.location).to_track_quat('-Z','Y').to_euler()
+    camera.data.lens=lens
+    camera.data.clip_end=500.
+    return camera
+
+
+scene.camera=inspection_camera('Park panorama',(74,92,128),(17,3,5),39)
+inspection_camera('Cold room',(29,20,11),(19.47,3.6,-19.56),45)
 light('Yard daylight',(40,32,12),15500,36.,(1.,.97,.94))
 scene.frame_end=(len(plan['samples'])-1)*plan['stride']
 scene.render.fps=plan['fps']
@@ -256,6 +273,32 @@ for image in bpy.data.images:
         image.filepath_raw='//../'+original.relative_to(ROOT).as_posix()
         for entry in image.packed_files:
             entry.filepath=image.filepath_raw
+# Keep the authored interiors fully editable. View layers control visibility
+# independently of the timeline and never duplicate the equipment animation.
+def part_collection(name, *roots):
+    group = bpy.data.collections.new(name)
+    scene.collection.children.link(group)
+    for key in roots:
+        parent = nodes[key]
+        for obj in [parent, *parent.children_recursive]:
+            for collection in list(obj.users_collection):
+                collection.objects.unlink(obj)
+            group.objects.link(obj)
+    return group.name
+
+
+shell = part_collection('DC 01 | Exterior', 'WarehouseShell')
+rear = part_collection('DC 01 | Section walls', 'Facade', 'RoofTruss', 'FireMain', 'WestWall')
+store = part_collection('DC 01 | Cold enclosure', 'ColdStore')
+interior = part_collection('DC 01 | Cold interior', 'ColdInterior')
+scene.view_layers[0].name = '01 园区全景'
+for name, hidden in [('01 园区全景', (rear, interior)),
+                     ('02 全仓剖面', (shell, interior)),
+                     ('03 冷链库内部', (shell, store))]:
+    layer = scene.view_layers.get(name) or scene.view_layers.new(name)
+    layer.use = layer == scene.view_layers[0]
+    for collection in hidden:
+        layer.layer_collection.children[collection].exclude = True
 for area in bpy.context.screen.areas:
     if area.type=='VIEW_3D':
         view=area.spaces.active

@@ -60,6 +60,7 @@ const savedTime=params.get('at')===null?NaN:Number(params.get('at'));
 const initialTime=initialRoute && (savedTime>=0 && savedTime<=journeyEnd?savedTime:params.get('stage')==='unload'?
   initialRoute.unloadAt+Math.max(0,initialRoute.manifest.indexOf(requestedBox??''))+.5:
   params.get('stage')==='signed'?initialRoute.signAt:previewAt);
+const building=params.get('scene');
 const initialYard = !code && !initialRoute && (yardQuery==='all' || TRUCK_UNITS.some(t=>t.id===yardQuery)) ? yardQuery : undefined;
 const replayHome: Screen = {
   ...home, truckId: replayTruck, slot: slotCode, rackId: replayRack, bay: bayCode, boxId: shipmentId,
@@ -87,7 +88,8 @@ export default function App() {
   const savedScreens = useRef<Screen[]>([home, { ...home, view: 'trace' }]);
   const player = usePlayback(code === archive.code, !!screen.panel);
   const projection = player.active ? project(player.frame) : undefined;
-  const hub=useHub(player.active || !!screen.panel,initialYard,initialTime,!!initialRoute && (Number.isFinite(savedTime)||params.has('stage')));
+  const hub=useHub(player.active || !!screen.panel,initialYard,initialTime,!!initialRoute && (Number.isFinite(savedTime)||params.has('stage')),
+    building==='hall'?'all':building==='cold'?'cold':'park',screen.view==='home' && !screen.transport);
   const data = projection ?? hub.snapshot;
   const metrics = hub.snapshot.dashboard;
   const dashboard = projection?.dashboard ?? metrics;
@@ -99,10 +101,14 @@ export default function App() {
   const transportCode = screen.transport && screen.view==='home' && !projection ? screen.truckId.toUpperCase() : null;
   const tripBox=transportCode?screen.boxId.toUpperCase():null;
   const transportAt=transportCode && hub.paused?String(Number(hub.time.toFixed(4))):null;
-  const yardCode = !traceCode && !transportCode && screen.view==='home' && hub.time<=yardEnd && hub.view==='yard' ?
+  const yardCode = !traceCode && !transportCode && screen.view==='home' && hub.time<=yardEnd && (hub.view==='yard'||hub.view==='park'&&screen.focus) ?
     (hub.selection?.view==='truck'?hub.selection.id.toUpperCase():'all') : null;
+  const roomCode = !transportCode && !traceCode && screen.view==='home' && hub.time<=yardEnd &&
+    hub.view!=='park' && hub.view!=='yard' ? hub.view==='cold'?'cold':'hall':null;
   useEffect(() => {
     const url = new URL(window.location.href);
+    if(roomCode) url.searchParams.set('scene',roomCode);
+    else url.searchParams.delete('scene');
     if(transportCode) {
       url.searchParams.set('transport',transportCode);
       url.searchParams.set('box',tripBox!);
@@ -118,7 +124,7 @@ export default function App() {
     if (traceCode) url.searchParams.set('trace', traceCode);
     else url.searchParams.delete('trace');
     window.history.replaceState(window.history.state, '', url);
-  }, [traceCode,yardCode,transportCode,tripBox,transportAt]);
+  }, [traceCode,yardCode,roomCode,transportCode,tripBox,transportAt]);
   const startReplay = () => {
     savedScreens.current = screens;
     savedOperations.current = operations;
@@ -289,6 +295,12 @@ export default function App() {
         hub.orbit.current=null;
         return;
       }
+      if(event.key==='Escape' && screen.view==='home' && !screen.agv && !projection && hub.time<=yardEnd && hub.view!=='park') {
+        event.preventDefault();
+        if(hub.fixture) hub.inspect(null);
+        else hub.showArea(hub.view==='cold'?'all':'park');
+        return;
+      }
       if (event.key === 'Escape' && screen.view === 'home' && !screen.agv && focus) {
         event.preventDefault();
         update({ focus: false });
@@ -302,7 +314,7 @@ export default function App() {
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [screen,hub.selection,player.active]);
+  }, [screen,hub.selection,hub.fixture,hub.view,hub.time<=yardEnd,player.active]);
 
   return (
     <IssueContext.Provider value={{ items: issues, open: showIssues }}>

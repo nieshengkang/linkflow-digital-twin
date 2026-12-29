@@ -218,3 +218,27 @@
   .hub-cameras {gap:0}
   .hub-cameras button {font-size:11px;padding-inline:3px}
 }
+.hub-field .hub-portal {
+  position:absolute;left:0;top:0;pointer-events:auto;white-space:nowrap;gap:7px;
+  margin-top:-14px;padding:5px 5px 5px 10px;color:#133964;line-height:21px;font-size:13px;
+  background:#fffffffa;border:1px solid #fff;border-radius:10px;box-shadow:0 4px 15px #142b5354;
+}
+.hub-portal>svg {color:#1664e4}
+.hub-portal span,.cold-summary {display:flex;align-items:center}
+.hub-portal span {font-size:11px;padding:0 3px 0 7px;background:#2165e6;color:white;border-radius:6px;margin-left:2px}
+.hub-portal::before,.hub-portal::after {content:"";position:absolute;top:100%;left:50%;background:white;box-shadow:0 0 3px #1354aa86;pointer-events:none}
+.hub-portal::before {width:2px;height:16px}
+.hub-portal::after {width:7px;height:7px;background:#1b75f0;border:2px solid white;margin:12px 0 0 -4px;border-radius:50%}
+.hub-field .hub-portal:hover {border-color:#225ce2;color:#1457ec}
+.hub-portal[data-id=cold] span {background:#057a92}
+.hub-field[data-area=cold] .hub-mode svg {display:inline}
+.cold-summary {position:absolute;left:14px;bottom:63px;background:#ffffffef;box-shadow:0 3px 13px #2c436826;padding:8px 12px;gap:8px;border-radius:10px}
+.cold-summary svg,.cold-summary strong {color:#046485}
+.cold-summary small {font-size:11px;color:#5a7288}
+@container (width<1100px) {
+  .hub-field:is([data-area=all],[data-area=storage],[data-area=reserve],[data-area=intake],[data-area=staging],[data-area=shipping]) .hub-mode svg {display:none}
+}
+@container (width<900px) {
+  .hub-field .hub-cameras button {font-size:11px;padding-inline:3px;gap:3px}
+  .hub-field .hub-cameras .hub-mode svg {display:none}
+}
